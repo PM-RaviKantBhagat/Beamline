@@ -31,7 +31,7 @@ select set_config('app.flat_id', current_setting('test.own_flat_id'), true);
 
 set local role beamline_app;
 
-do $
+do $test$
 declare own_count integer; cross_society_count integer; cross_flat_count integer; other_membership_count integer; committee_doc_count integer; vendor_count integer; other_vendor_count integer;
 begin
   if current_setting('app.user_id',true) is null or current_setting('app.society_id',true) is null then
@@ -55,6 +55,6 @@ begin
   if vendor_count <> 1 then raise exception 'Vendor should see only its own vendor record, got %', vendor_count; end if;
   select count(*) into other_vendor_count from vendors where user_id=current_setting('test.vendor_two_id')::uuid;
   if other_vendor_count <> 0 then raise exception 'Vendor-to-vendor access leaked % rows', other_vendor_count; end if;
-end $;
+end $test$;
 
 rollback;
