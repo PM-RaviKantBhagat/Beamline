@@ -1,4 +1,3 @@
-from uuid import UUID
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -71,7 +70,9 @@ def context(claims: dict = Depends(current_claims), db: Session = Depends(get_db
 def society_overview(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"], role=claims["role"], flat_id=claims.get("flat_id"))
     row = db.execute(text("""
-      select s.name, count(distinct f.id) flat_count, count(distinct t.id) tower_count
+      select s.name,
+             case when app_role() in ('manager','secretary','treasurer','president') then count(distinct f.id) else null end flat_count,
+             count(distinct t.id) tower_count
       from societies s left join towers t on t.society_id=s.id
       left join floors fl on fl.tower_id=t.id left join flats f on f.floor_id=fl.id
       where s.id=:society_id group by s.id, s.name
