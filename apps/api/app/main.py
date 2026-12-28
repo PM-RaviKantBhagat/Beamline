@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from .config import settings
 from .db import get_db, set_request_context
+from .auth_db import AuthSessionLocal
 from .schemas import LoginRequest, SessionResponse, UserContext
 from .security import create_access_token, decode_access_token, verify_password
 
@@ -29,30 +30,34 @@ def current_claims(credentials: HTTPAuthorizationCredentials | None = Depends(be
     return decode_access_token(credentials.credentials)
 
 @app.post("/api/v1/auth/login", response_model=SessionResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    result = db.execute(text("""
-      select u.id::text user_id, u.email, u.display_name, u.password_hash,
-             s.id::text society_id, s.name society_name, m.role, m.flat_id::text flat_id
-      from users u join memberships m on m.user_id=u.id and m.status='active'
-      join societies s on s.id=m.society_id and s.status='active'
-      where lower(u.email)=lower(:email) and u.status='active'
-      order by case when :role is not null and m.role=:role then 0 else 1 end
-      limit 1
-    """), {"email": payload.email, "role": payload.role}).mappings().first()
+def login(payload: LoginRequest):
+    # Backend-only auth connection is isolated from the RLS-enforced application role.
+    with AuthSessionLocal() as db:
+        result = db.execute(text("""
+          select u.id::text user_id, u.password_hash,
+                 s.id::text society_id, s.name society_name, m.role, m.flat_id::text flat_id
+          from users u join memberships m on m.user_id=u.id and m.status='active'
+          join societies s on s.id=m.society_id and s.status='active'
+          where lower(u.email)=lower(:email) and u.status='active'
+            and (:role is null or m.role=:role)
+          order by s.name limit 1
+        """), {"email": payload.email, "role": payload.role}).mappings().first()
     if not result or not verify_password(payload.password, result["password_hash"]):
-        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+        raise HTTPException(status_code=401, detail="Email, password or selected role is incorrect")
     token = create_access_token(user_id=result["user_id"], society_id=result["society_id"], role=result["role"], flat_id=result["flat_id"])
     user = UserContext(user_id=result["user_id"], society_id=result["society_id"], society_name=result["society_name"], role=result["role"], flat_id=result["flat_id"])
     return SessionResponse(access_token=token, user=user)
 
 @app.get("/api/v1/auth/me", response_model=UserContext)
-def me(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
-    row = db.execute(text("""
-      select u.id::text user_id, s.id::text society_id, s.name society_name, m.role, m.flat_id::text flat_id
-      from users u join memberships m on m.user_id=u.id and m.status='active'
-      join societies s on s.id=m.society_id and s.status='active'
-      where u.id=:user_id and s.id=:society_id and m.role=:role
-    """), claims).mappings().first()
+def me(claims: dict = Depends(current_claims)):
+    # Revalidate membership against the authoritative identity store.
+    with AuthSessionLocal() as db:
+        row = db.execute(text("""
+          select u.id::text user_id, s.id::text society_id, s.name society_name, m.role, m.flat_id::text flat_id
+          from users u join memberships m on m.user_id=u.id and m.status='active'
+          join societies s on s.id=m.society_id and s.status='active'
+          where u.id=:user_id and s.id=:society_id and m.role=:role and u.status='active'
+        """), {"user_id": claims["sub"], "society_id": claims["society_id"], "role": claims["role"]}).mappings().first()
     if not row:
         raise HTTPException(status_code=403, detail="Membership is no longer active")
     return UserContext(**row)
@@ -60,7 +65,7 @@ def me(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
 @app.get("/api/v1/context")
 def context(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"], role=claims["role"], flat_id=claims.get("flat_id"))
-    return {"society_id": claims["society_id"], "role": claims["role"], "flat_id": claims.get("flat_id"), "permissions_source": "server_verified_membership"}
+    return {"data": {"society_id": claims["society_id"], "role": claims["role"], "flat_id": claims.get("flat_id"), "permissions_source": "server_verified_membership"}}
 
 @app.get("/api/v1/society/overview")
 def society_overview(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
@@ -70,7 +75,7 @@ def society_overview(claims: dict = Depends(current_claims), db: Session = Depen
       from societies s left join towers t on t.society_id=s.id
       left join floors fl on fl.tower_id=t.id left join flats f on f.floor_id=fl.id
       where s.id=:society_id group by s.id, s.name
-    """), claims).mappings().first()
+    """), {"society_id": claims["society_id"]}).mappings().first()
     if not row:
         raise HTTPException(status_code=404, detail="Society not found")
     return {"data": dict(row), "meta": {"source": "database"}}
