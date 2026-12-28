@@ -114,13 +114,16 @@ create or replace function app_society_id() returns uuid language sql stable as 
 $$;
 create or replace function app_role() returns text language sql stable as $$
   select nullif(current_setting('app.role',true),'')
-$$;
+$;
+create or replace function app_flat_id() returns uuid language sql stable as $
+  select nullif(current_setting('app.flat_id',true),'')::uuid
+$;
 
 -- Fail closed: absent/invalid context resolves to no rows.
 do $$
 declare tbl text;
 begin
-  foreach tbl in array array['towers','floors','flats','idempotency_keys'] loop
+  foreach tbl in array array['towers','floors','idempotency_keys'] loop
     execute format('alter table %I enable row level security',tbl);
     execute format('alter table %I force row level security',tbl);
     execute format('drop policy if exists tenant_isolation on %I',tbl);
@@ -132,7 +135,7 @@ end $$;
 alter table societies enable row level security;
 alter table societies force row level security;
 drop policy if exists society_isolation on societies;
-create policy society_isolation on societies using (id=app_society_id()) with check (id=app_society_id());
+create policy society_isolation on societies for select using (id=app_society_id());
 
 -- Users are only visible to the authenticated principal or users sharing an active society membership.
 alter table users enable row level security;
@@ -145,7 +148,21 @@ create policy user_self_or_shared_society on users using (
   )
 );
 
--- Flat-scoped users see only their own flat through application queries; membership records remain role-gated.
+-- Explicitly enable RLS on all remaining tenant-owned foundation tables.
+alter table memberships enable row level security;
+alter table memberships force row level security;
+alter table audit_logs enable row level security;
+alter table audit_logs force row level security;
+alter table ledger_entries enable row level security;
+alter table ledger_entries force row level security;
+
+-- Flat residents can read only their own flat; authorized society administrators can read all.
+drop policy if exists flat_scope on flats;
+create policy flat_scope on flats for select using (
+  society_id=app_society_id() and (id=app_flat_id() or app_role() in ('manager','secretary','treasurer','president'))
+);
+
+-- Membership records remain role-gated.
 drop policy if exists membership_role_scope on memberships;
 create policy membership_role_scope on memberships for select using (
   society_id=app_society_id() and (user_id=app_user_id() or app_role() in ('manager','secretary','treasurer','president'))
