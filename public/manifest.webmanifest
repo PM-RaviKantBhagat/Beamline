@@ -1,0 +1,10 @@
+{
+  "name": "beamline — Society Operations",
+  "short_name": "beamline",
+  "description": "Housing society operations, intelligently managed.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F9FAFB",
+  "theme_color": "#FFFFFF",
+  "icons": [{ "src": "/beamline-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
