@@ -120,11 +120,11 @@ $$;
 do $$
 declare tbl text;
 begin
-  foreach tbl in array array['towers','floors','flats','memberships','audit_logs','idempotency_keys','ledger_entries'] loop
+  foreach tbl in array array['towers','floors','flats','idempotency_keys'] loop
     execute format('alter table %I enable row level security',tbl);
     execute format('alter table %I force row level security',tbl);
     execute format('drop policy if exists tenant_isolation on %I',tbl);
-    execute format('create policy tenant_isolation on %I using (society_id=app_society_id()) with check (society_id=app_society_id())',tbl);
+    execute format('create policy tenant_isolation on %I for select using (society_id=app_society_id())',tbl);
   end loop;
 end $$;
 
@@ -147,9 +147,9 @@ create policy user_self_or_shared_society on users using (
 
 -- Flat-scoped users see only their own flat through application queries; membership records remain role-gated.
 drop policy if exists membership_role_scope on memberships;
-create policy membership_role_scope on memberships using (
-  user_id=app_user_id() or app_role() in ('manager','secretary','treasurer','president')
-) with check (society_id=app_society_id());
+create policy membership_role_scope on memberships for select using (
+  society_id=app_society_id() and (user_id=app_user_id() or app_role() in ('manager','secretary','treasurer','president'))
+);
 
 -- Audit rows can be inserted by scoped actors and read only by committee/manager roles.
 drop policy if exists audit_insert_scope on audit_logs;
@@ -168,3 +168,32 @@ grant usage, select on all sequences in schema public to beamline_app;
 grant select on users, memberships, societies to beamline_auth;
 alter default privileges in schema public grant select, insert, update, delete on tables to beamline_app;
 alter default privileges in schema public grant usage, select on sequences to beamline_app;
+
+-- Ledger is visible to finance-authorized roles only. Entries can be inserted but never
+-- updated/deleted; the immutable trigger also rejects mutation if a future grant is added.
+drop policy if exists ledger_read_finance on ledger_entries;
+drop policy if exists ledger_insert_finance on ledger_entries;
+create policy ledger_read_finance on ledger_entries for select using (
+  society_id=app_society_id() and app_role() in ('manager','secretary','treasurer','president')
+);
+create policy ledger_insert_finance on ledger_entries for insert with check (
+  society_id=app_society_id() and app_user_id() is not null
+  and app_role() in ('manager','treasurer','president')
+);
+-- Hierarchy changes are limited to society administrators; all active roles can read
+-- their society's hierarchy. Flat-scoped resident detail is enforced in API queries.
+drop policy if exists hierarchy_write_scope on towers;
+drop policy if exists hierarchy_write_scope on floors;
+drop policy if exists hierarchy_write_scope on flats;
+create policy hierarchy_write_scope on towers for all using (
+  society_id=app_society_id() and app_role() in ('manager','secretary','president')
+) with check (society_id=app_society_id() and app_role() in ('manager','secretary','president'));
+create policy hierarchy_write_scope on floors for all using (
+  society_id=app_society_id() and app_role() in ('manager','secretary','president')
+) with check (society_id=app_society_id() and app_role() in ('manager','secretary','president'));
+create policy hierarchy_write_scope on flats for all using (
+  society_id=app_society_id() and app_role() in ('manager','secretary','president')
+) with check (society_id=app_society_id() and app_role() in ('manager','secretary','president'));
+
+-- Auth lookup role is backend-only and can read only identity records required for login.
+grant select on users, memberships, societies to beamline_auth;
