@@ -1,7 +1,11 @@
 """Idempotent synthetic Greenwood Residency seed. Run with: python -m app.demo_seed"""
-from sqlalchemy import text
-from .db import SessionLocal
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
+from .config import settings
 from .security import hash_password
+
+seed_engine = create_engine(settings.seed_database_url, pool_pre_ping=True, future=True)
+SeedSessionLocal = sessionmaker(bind=seed_engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
 DEMO_USERS = [
     ("manager@greenwood.demo", "Society Manager", "manager", None),
@@ -13,7 +17,7 @@ DEMO_USERS = [
 ]
 
 def seed() -> None:
-    db = SessionLocal()
+    db = SeedSessionLocal()
     try:
         society_id = db.execute(text("""
           insert into societies (name, slug, timezone, status, demo_mode)
