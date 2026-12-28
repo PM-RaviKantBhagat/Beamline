@@ -15,7 +15,7 @@ const nav = [
   { label: "WORKSPACE", items: [{ label: "Command centre", path: "/manager", icon: LayoutDashboard }, { label: "Tickets & tasks", path: "/tickets", icon: ClipboardList }, { label: "Assets & maintenance", path: "/assets", icon: Wrench }] },
   { label: "SOCIETY", items: [{ label: "Residents & flats", path: "/residents", icon: Users }, { label: "Finance", path: "/collections", icon: CreditCard }, { label: "Governance", path: "/governance", icon: FileText }] },
 ];
-type Overview = { data: { name: string; flat_count: number; tower_count: number }; meta: { source: string } };
+type Overview = { data: { name: string; flat_count: number | null; tower_count: number }; meta: { source: string } };
 
 function Brand() { return <div className="brand"><span className="brand-mark"><i/><i/><i/></span><span>beamline</span></div>; }
 function Login({ onLogin }: { onLogin: (s: Session) => void }) {
@@ -54,7 +54,7 @@ function App() {
     {error && <div className="error banner"><AlertCircle size={16}/>{error}</div>}
     <div className="notice"><div className="notice-icon"><ShieldCheck size={18}/></div><div><b>Greenwood Residency · Demo workspace</b><p>You're viewing synthetic data. Role permissions are verified by the API and database policies.</p></div><span className="notice-tag">PHASE 1</span></div>
     <section className="stats-grid">
-      <Stat label="Total homes" value={overview ? String(overview.data.flat_count).padStart(2,"0") : "—"} hint="Across all residential floors" icon={<Building2 size={18}/>} />
+      <Stat label="Total homes" value={overview?.data.flat_count != null ? String(overview.data.flat_count).padStart(2,"0") : "—"} hint="Across all residential floors" icon={<Building2 size={18}/>} />
       <Stat label="Residential towers" value={overview ? String(overview.data.tower_count).padStart(2,"0") : "—"} hint="Society hierarchy" icon={<LayoutDashboard size={18}/>} />
       <Stat label="Platform status" value="Ready" hint="Foundation workspace" icon={<ShieldCheck size={18}/>} tone="green"/>
       <Stat label="Active role" value={session.user.role.replace("_"," ")} hint="Verified server membership" icon={<Users size={18}/>} />
