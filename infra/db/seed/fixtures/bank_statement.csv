@@ -1,0 +1,4 @@
+transaction_date,value_date,description,reference,credit_paise,debit_paise,balance_paise
+2026-12-26,2026-12-26,Maintenance collection batch,SYNTH-UPI-001,1250000,0,1250000
+2026-12-26,2026-12-26,Water pump service advance,SYNTH-NEFT-002,0,350000,900000
+2026-12-27,2026-12-27,Maintenance collection batch,SYNTH-UPI-003,875000,0,1775000

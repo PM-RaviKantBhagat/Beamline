@@ -1,0 +1,5 @@
+timestamp,sender,flat_reference,message
+2026-12-26T08:10:00+05:30,synthetic-resident-01,A-102,"Water pressure is low on the upper floors."
+2026-12-26T08:22:00+05:30,synthetic-resident-02,B-204,"Lift inspection status please?"
+2026-12-26T09:05:00+05:30,synthetic-manager,,"Vendor has been asked to inspect the Tower B pump."
+2026-12-26T09:30:00+05:30,synthetic-resident-03,B-103,"The same seepage issue has returned."

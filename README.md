@@ -1,25 +1,66 @@
 # beamline
 
-**Building operations, intelligently managed.**
+**Housing society operations, intelligently managed.**
 
-beamline is the complete AI-powered operating system for Indian residential housing societies. The product unifies operations, maintenance, finance, vendors, workforce, governance, resident experience, communications and permission-aware AI.
+beamline is a complete operating system for residential housing societies. The full product scope includes command-centre operations, tickets and tasks, maintenance, vendors, workforce, finance, governance, communications, resident experience and permission-aware AI.
 
-## Product source of truth
-- Master PRD v4.0 (28 Dec 2026): complete product scope, workflows, data model, security, API, AI boundaries, roadmap and acceptance criteria.
-- UI/UX Handoff Guide (28 Dec 2026): brand, design tokens, route mapping, screen overrides and phased implementation instructions.
-- See `CLAUDE.md`, `docs/UI_SPEC.md`, `docs/PRD_TRACEABILITY.md` and `BUILD_STATUS.md`.
+## Authoritative product sources
+- Master PRD v4.0 — complete product scope, workflows, data model, security, API, AI boundaries, roadmap and acceptance criteria.
+- UI/UX Handoff Guide — design tokens, route mapping, screen overrides and phased implementation instructions.
+- Engineering guardrails: `CLAUDE.md`.
+- Route and design specification: `docs/UI_SPEC.md`.
+- Requirement map: `docs/PRD_TRACEABILITY.md`.
+- Live delivery status: `BUILD_STATUS.md`.
 
-## Planned architecture
-- Web/PWA: React, TypeScript, Vite, Tailwind CSS.
-- API: FastAPI, Python 3.12+.
-- Database: PostgreSQL + pgvector + PostgreSQL FTS.
-- Architecture: modular monolith with background jobs and provider abstractions.
+## Stack
+- Frontend: React, TypeScript, Vite, Tailwind CSS.
+- API: FastAPI, Python 3.12+, SQLAlchemy.
+- Database: PostgreSQL 16 + pgvector + PostgreSQL full-text search.
+- Architecture: modular monolith; provider adapters for external AI, messaging and storage.
 
-## Demo safety
-The initial demo tenant is **Greenwood Residency** with synthetic data only (50 flats across Towers A and B). Never put real resident PII, bank details, phone numbers or secrets into seed data or the repository. Demo mode must use server-side authentication and RLS.
+## Local development
 
-## Current state
-This repository was empty at initial inspection. Planning documents are being established before application code, following PRD §10.1 and the UI handoff Prompt A. See `BUILD_STATUS.md` for phase status and the Phase 1 approval gate.
+### 1. Start PostgreSQL
+```bash
+docker compose up -d db
+```
 
-## Planned local setup
-Setup commands and environment variables will be documented when the Phase 1 scaffold is implemented. No runtime commands are claimed yet.
+### 2. Bootstrap roles and apply migrations
+```bash
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/bootstrap/001_roles.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/001_platform_foundation.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/002_phase1_reference_domains.sql
+```
+
+### 3. Start the API and seed demo data
+```bash
+cd apps/api
+python -m venv .venv
+# Activate the virtual environment, then:
+pip install -r requirements.txt
+# Configure DATABASE_URL, AUTH_DATABASE_URL, SEED_DATABASE_URL and JWT_SECRET.
+python -m app.demo_seed
+uvicorn app.main:app --reload
+```
+
+### 4. Start the frontend
+From the repository root:
+```bash
+npm install
+npm run dev
+```
+
+Frontend: `http://localhost:5173`; API health: `http://localhost:8000/health`; OpenAPI: `http://localhost:8000/api/v1/openapi.json`.
+
+## Database security roles
+- `beamline_app`: runtime role; does not bypass RLS and is not a table owner.
+- `beamline_auth`: backend-only identity lookup role, restricted to the identity tables required for login and membership revalidation. Never expose its connection string to the browser.
+- `beamline_owner`: local migration/seed owner. Never use the local bootstrap password outside an isolated development environment.
+
+The local passwords in `docker-compose.yml` and `infra/db/bootstrap/001_roles.sql` are development-only. Rotate them and use a secret manager for any shared environment.
+
+## Demo data
+The demo tenant is **Greenwood Residency** with synthetic data only: two towers, 50 flats, six assets, three vendors, three knowledge documents and seven synthetic identities. The seed also includes synthetic WhatsApp and bank-statement CSV fixtures. All seeded accounts use the local demo password `GreenwoodDemo!2026`; never deploy these credentials publicly.
+
+## Validation
+CI runs frontend typecheck/build, Python unit tests, PostgreSQL migrations, deterministic seed and RLS smoke checks. See `BUILD_STATUS.md` for current evidence and outstanding gaps. A feature or phase is not complete until its actual acceptance tests pass.
