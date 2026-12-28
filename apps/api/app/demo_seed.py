@@ -61,8 +61,54 @@ def seed() -> None:
               values (:society_id,:user_id,:role,:flat_id,'active')
               on conflict (society_id,user_id,role) do update set flat_id=excluded.flat_id,status='active'
             """), {"society_id": society_id, "user_id": user_id, "role": role, "flat_id": flat_id})
+        manager_id = db.execute(text("select id from users where email='manager@greenwood.demo'")).scalar_one()
+        vendor_user_id = db.execute(text("select id from users where email='vendor@greenwood.demo'")).scalar_one()
+
+        for name, category, email, user_id in [
+            ("Northstar Plumbing", "Plumbing", "vendor@greenwood.demo", vendor_user_id),
+            ("Apex Lift Services", "Elevator AMC", "service@apex.demo", None),
+            ("BrightSpark Electricals", "Electrical", "ops@brightspark.demo", None),
+        ]:
+            db.execute(text("""
+              insert into vendors (society_id,user_id,name,category,email,status)
+              values (:society_id,:user_id,:name,:category,:email,'active')
+              on conflict (society_id,name) do update set user_id=excluded.user_id,category=excluded.category,status='active'
+            """), {"society_id": society_id, "user_id": user_id, "name": name, "category": category, "email": email})
+
+        for code, name, category, location in [
+            ("LIFT-A-01", "Tower A passenger lift", "Elevator", "Tower A · Lift lobby"),
+            ("LIFT-B-01", "Tower B passenger lift", "Elevator", "Tower B · Lift lobby"),
+            ("PUMP-01", "Underground water pump", "Water system", "Basement pump room"),
+            ("DG-01", "Backup diesel generator", "Power backup", "Utility yard"),
+            ("FIRE-01", "Fire alarm control panel", "Fire safety", "Tower A · Ground floor"),
+            ("STP-01", "Sewage treatment plant", "Water treatment", "Service area"),
+        ]:
+            db.execute(text("""
+              insert into assets (society_id,asset_code,name,category,location,status)
+              values (:society_id,:code,:name,:category,:location,'operational')
+              on conflict (society_id,asset_code) do update set name=excluded.name,location=excluded.location
+            """), {"society_id": society_id, "code": code, "name": name, "category": category, "location": location})
+
+        documents = [
+            ("Greenwood Resident Handbook", "policy", "all_residents", "Synthetic handbook: use the resident portal for service requests. Emergency contacts must be verified by the society manager before publication."),
+            ("Water Supply Operations SOP", "manual", "staff", "Synthetic operations note: report water supply interruptions to the society manager. Do not attempt electrical or mechanical repairs without authorization."),
+            ("Committee Procurement Policy", "policy", "committee", "Synthetic committee policy: obtain quotations and follow the society's approved maker-checker process before committing expenditure."),
+        ]
+        for title, source_type, visibility, body in documents:
+            document_id = db.execute(text("""
+              insert into knowledge_documents (society_id,title,source_type,visibility,version,effective_from,content,created_by)
+              values (:society_id,:title,:source_type,:visibility,1,current_date,:content,:manager_id)
+              on conflict (society_id,title,version) do update set content=excluded.content,visibility=excluded.visibility
+              returning id
+            """), {"society_id": society_id, "title": title, "source_type": source_type, "visibility": visibility, "content": body, "manager_id": manager_id}).scalar_one()
+            db.execute(text("""
+              insert into document_chunks (society_id,document_id,chunk_index,content)
+              values (:society_id,:document_id,0,:content)
+              on conflict (document_id,chunk_index) do update set content=excluded.content
+            """), {"society_id": society_id, "document_id": document_id, "content": body})
+
         db.commit()
-        print("Seed complete: Greenwood Residency, 2 towers, 50 synthetic flats, 6 demo identities.")
+        print("Seed complete: Greenwood Residency, 2 towers, 50 synthetic flats, 3 vendors, 6 assets, 3 knowledge documents and 6 demo identities.")
     except Exception:
         db.rollback()
         raise
