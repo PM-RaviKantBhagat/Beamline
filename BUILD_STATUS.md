@@ -24,11 +24,11 @@ Last updated: 2026-12-28
 - [x] Role-selectable synthetic demo login UI.
 - [x] FastAPI health/readiness, login, identity revalidation, tenant context and society overview endpoints.
 - [x] JWT signing/verification and password hashing utilities.
-- [x] PostgreSQL foundation migration: identity, society hierarchy, audit, idempotency and integer-paise ledger foundation.
+- [x] PostgreSQL migrations: identity, society hierarchy, audit, idempotency, integer-paise ledger, assets, vendors and permission-scoped knowledge documents.
 - [x] Initial RLS policies and immutable-ledger trigger.
-- [x] Synthetic seed generator for Greenwood Residency (2 towers, 5 floors/tower, 5 flats/floor = 50 flats; six synthetic identities).
+- [x] Synthetic seed generator for Greenwood Residency (2 towers, 50 flats, seven identities, three vendors, six assets, three knowledge documents and FTS chunks).
 - [x] Docker Compose, API Dockerfile, local DB roles bootstrap and CI workflow.
-- [x] Initial authentication/token unit tests.
+- [x] Authentication/token unit tests and PostgreSQL RLS smoke test (cross-society, cross-flat, tenant-to-owner, vendor-to-vendor and committee-document visibility).
 - [x] Explicit role is now passed from the login selector to the API.
 - [x] Authentication lookup uses a separate backend-only database connection; runtime app connection remains subject to RLS.
 - [x] Extension order corrected so citext is installed before the users table.
@@ -36,8 +36,8 @@ Last updated: 2026-12-28
 ## Known validation gaps — do not mark Phase 1 complete
 - [ ] Run frontend dependency install, TypeScript check and production build.
 - [ ] Run Python tests and lint/static checks.
-- [ ] Run PostgreSQL migration from a clean database and verify idempotent seed/reseed.
-- [ ] Verify runtime DB role grants and all RLS negative cases against a real PostgreSQL instance.
+- [ ] Confirm CI PostgreSQL job passes both migrations, idempotent seed and RLS smoke test.
+- [ ] Inspect CI evidence for runtime DB role grants and RLS negative cases.
 - [ ] Verify login and membership revocation end-to-end using the dedicated auth lookup connection.
 - [ ] Add original PRD/UI handoff PDFs and ten named mockup PNGs to repository docs when supplied.
 - [ ] Expand RLS coverage and API authorization tests for missing/invalid context, cross-society, cross-flat, tenant-to-owner, vendor-to-vendor and committee-document denial.
@@ -45,7 +45,7 @@ Last updated: 2026-12-28
 
 ## Local run sequence
 1. `docker compose up -d db`
-2. Apply `infra/db/migrations/001_platform_foundation.sql` as `beamline_owner`.
+2. Apply `infra/db/migrations/001_platform_foundation.sql` and `002_phase1_reference_domains.sql` as `beamline_owner`.
 3. Install API dependencies in Python 3.12 environment from `apps/api/requirements.txt`.
 4. Set `DATABASE_URL` to the RLS-enforced `beamline_app` role and `AUTH_DATABASE_URL` to backend-only `beamline_auth`.
 5. Run `python -m app.demo_seed` from `apps/api`.
