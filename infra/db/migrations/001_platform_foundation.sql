@@ -112,12 +112,12 @@ $$;
 create or replace function app_society_id() returns uuid language sql stable as $$
   select nullif(current_setting('app.society_id',true),'')::uuid
 $$;
-create or replace function app_role() returns text language sql stable as $$
+create or replace function app_role() returns text language sql stable as $fn$
   select nullif(current_setting('app.role',true),'')
-$;
-create or replace function app_flat_id() returns uuid language sql stable as $
+$fn$;
+create or replace function app_flat_id() returns uuid language sql stable as $fn$
   select nullif(current_setting('app.flat_id',true),'')::uuid
-$;
+$fn$;
 
 -- Fail closed: absent/invalid context resolves to no rows.
 do $$
