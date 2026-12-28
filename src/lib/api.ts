@@ -10,4 +10,5 @@ export async function api<T>(path: string, token?: string, init: RequestInit = {
   if (!response.ok) throw new Error(body.detail || body.error?.message || `Request failed (${response.status})`);
   return body as T;
 }
-export const login = (email: string, password: string) => api<Session>("/auth/login", undefined, { method: "POST", body: JSON.stringify({ email, password }) });
+export const login = (email: string, password: string, role: string) =>
+  api<Session>("/auth/login", undefined, { method: "POST", body: JSON.stringify({ email, password, role }) });
