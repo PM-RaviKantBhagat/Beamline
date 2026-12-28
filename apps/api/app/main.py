@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, status, Cookie, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
@@ -23,13 +23,14 @@ def ready(db: Session = Depends(get_db)):
     db.execute(text("select 1"))
     return {"status": "ready", "database": "connected"}
 
-def current_claims(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> dict:
-    if credentials is None:
+def current_claims(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), session_cookie: str | None = Cookie(default=None, alias="beamline_session")) -> dict:
+    token = session_cookie or (credentials.credentials if credentials else None)
+    if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
-    return decode_access_token(credentials.credentials)
+    return decode_access_token(token)
 
 @app.post("/api/v1/auth/login", response_model=SessionResponse)
-def login(payload: LoginRequest):
+def login(payload: LoginRequest, response: Response):
     # Backend-only auth connection is isolated from the RLS-enforced application role.
     with AuthSessionLocal() as db:
         result = db.execute(text("""
@@ -45,7 +46,13 @@ def login(payload: LoginRequest):
         raise HTTPException(status_code=401, detail="Email, password or selected role is incorrect")
     token = create_access_token(user_id=result["user_id"], society_id=result["society_id"], role=result["role"], flat_id=result["flat_id"])
     user = UserContext(user_id=result["user_id"], society_id=result["society_id"], society_name=result["society_name"], role=result["role"], flat_id=result["flat_id"])
-    return SessionResponse(access_token=token, user=user)
+    response.set_cookie(key="beamline_session", value=token, httponly=True, secure=settings.app_env == "production", samesite="lax", max_age=settings.access_token_minutes * 60, path="/api/v1")
+    return SessionResponse(user=user)
+
+@app.post("/api/v1/auth/logout")
+def logout(response: Response):
+    response.delete_cookie(key="beamline_session", path="/api/v1", httponly=True, secure=settings.app_env == "production", samesite="lax")
+    return {"data": {"signed_out": True}}
 
 @app.get("/api/v1/auth/me", response_model=UserContext)
 def me(claims: dict = Depends(current_claims)):
