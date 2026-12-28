@@ -4,6 +4,9 @@ on:
     branches: [main, "phase-1/**"]
   pull_request:
     branches: [main]
+concurrency:
+  group: beamline-ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   frontend:
     runs-on: ubuntu-latest
@@ -17,10 +20,39 @@ jobs:
       - run: npm run build
   api:
     runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: beamline
+          POSTGRES_USER: beamline_owner
+          POSTGRES_PASSWORD: local-owner-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U beamline_owner -d beamline"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://beamline_app:local-app-password@localhost:5432/beamline
+      AUTH_DATABASE_URL: postgresql+psycopg://beamline_auth:local-auth-password@localhost:5432/beamline
+      SEED_DATABASE_URL: postgresql+psycopg://beamline_owner:local-owner-password@localhost:5432/beamline
+      JWT_SECRET: ci-only-secret-change-before-deploy-000000000000000
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
+      - name: Bootstrap local database roles
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/bootstrap/001_roles.sql
+      - name: Apply platform migration
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/001_platform_foundation.sql
+      - name: Seed synthetic Greenwood Residency
+        run: python -m app.demo_seed
+        env:
+          PYTHONPATH: apps/api
+      - name: Verify RLS isolation
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/tests/rls_smoke.sql
       - run: pytest
