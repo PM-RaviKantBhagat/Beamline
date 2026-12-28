@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Activity, AlertCircle, Bell, Building2, CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, Command, CreditCard, FileText, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, Users, Wrench, X } from "lucide-react";
-import { api, login, type Session } from "./lib/api";
+import { api, login, type Session, type UserContext } from "./lib/api";
 
 const roleAccounts = [
   { role: "manager", label: "Society manager", email: "manager@greenwood.demo" },
@@ -30,15 +30,19 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
   return <main className="login-page"><div className="login-card"><Brand/><div className="eyebrow">SOCIETY OPERATIONS PLATFORM</div><h1>One place to run<br/>your entire society.</h1><p className="muted">Sign in to your Greenwood Residency workspace.</p><label className="field-label" htmlFor="role">Choose a demo workspace role</label><select id="role" value={role} onChange={e => setRole(e.target.value)}>{roleAccounts.map(a => <option value={a.role} key={a.role}>{a.label}</option>)}</select><div className="demo-note"><ShieldCheck size={16}/> Synthetic demo account · server authenticated</div>{error && <div className="error"><AlertCircle size={16}/>{error}</div>}<button className="primary full" disabled={busy} onClick={submit}>{busy ? "Signing in…" : "Continue to beamline"}</button><p className="tiny center">DEMO MODE · SYNTHETIC DATA ONLY</p></div></main>;
 }
 function App() {
-  const [session, setSession] = useState<Session | null>(() => { const raw = sessionStorage.getItem("beamline-session"); return raw ? JSON.parse(raw) as Session : null; });
+  const [session, setSession] = useState<Session | null>(null), [checkingSession, setCheckingSession] = useState(true);
   const [overview, setOverview] = useState<Overview | null>(null), [error, setError] = useState(""), [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation(), navigate = useNavigate();
   useEffect(() => {
+    api<UserContext>("/auth/me").then(user => setSession({ user })).catch(() => undefined).finally(() => setCheckingSession(false));
+  }, []);
+  useEffect(() => {
     if (!session) return;
-    api<Overview>("/society/overview", session.access_token).then(setOverview).catch(e => { setError(e.message); if (String(e.message).includes("session")) signOut(); });
+    api<Overview>("/society/overview").then(setOverview).catch(e => { setError(e.message); if (String(e.message).includes("session")) signOut(); });
   }, [session]);
-  function signIn(next: Session) { sessionStorage.setItem("beamline-session", JSON.stringify(next)); setSession(next); setError(""); }
-  function signOut() { sessionStorage.removeItem("beamline-session"); setSession(null); setOverview(null); navigate("/"); }
+  function signIn(next: Session) { setSession(next); setError(""); }
+  function signOut() { void api("/auth/logout", { method: "POST" }); setSession(null); setOverview(null); navigate("/"); }
+  if (checkingSession) return <main className="login-page"><div className="login-card"><Brand/><p className="muted">Checking your secure session…</p></div></main>;
   if (!session) return <Login onLogin={signIn}/>;
   const roleLabel = roleAccounts.find(r => r.role === session.user.role)?.label || session.user.role;
   return <div className="app-shell">
