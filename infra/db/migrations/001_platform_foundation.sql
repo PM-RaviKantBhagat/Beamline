@@ -1,6 +1,7 @@
 -- beamline Phase 1 — platform foundation
 -- All tenant tables are protected by fail-closed RLS. Apply via migration runner, never by ad-hoc edits.
 create extension if not exists pgcrypto;
+create extension if not exists citext;
 create extension if not exists vector;
 
 create table if not exists societies (
@@ -22,7 +23,6 @@ create table if not exists users (
   status text not null check (status in ('active','disabled','invited')),
   created_at timestamptz not null default now()
 );
-create extension if not exists citext;
 
 create table if not exists towers (
   id uuid primary key default gen_random_uuid(),
