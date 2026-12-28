@@ -13,6 +13,4 @@ class UserContext(BaseModel):
     flat_id: str | None = None
 
 class SessionResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
     user: UserContext
