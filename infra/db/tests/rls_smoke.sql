@@ -34,9 +34,17 @@ set local role beamline_app;
 do $test$
 declare own_count integer; cross_society_count integer; cross_flat_count integer; other_membership_count integer; committee_doc_count integer; vendor_count integer; other_vendor_count integer;
 begin
-  if current_setting('app.user_id',true) is null or current_setting('app.society_id',true) is null then
-    raise exception 'RLS context missing';
-  end if;
+  perform set_config('app.user_id', '', true);
+  perform set_config('app.society_id', '', true);
+  perform set_config('app.role', '', true);
+  perform set_config('app.flat_id', '', true);
+  select count(*) into own_count from flats;
+  if own_count <> 0 then raise exception 'Missing tenant context exposed % flats', own_count; end if;
+
+  perform set_config('app.user_id', current_setting('test.owner_id'), true);
+  perform set_config('app.society_id', current_setting('test.society_one'), true);
+  perform set_config('app.role', 'owner', true);
+  perform set_config('app.flat_id', current_setting('test.own_flat_id'), true);
   select count(*) into own_count from flats;
   if own_count <> 1 then raise exception 'Expected exactly one resident flat, got %', own_count; end if;
   select count(*) into cross_society_count from flats where society_id=current_setting('test.society_two')::uuid;
