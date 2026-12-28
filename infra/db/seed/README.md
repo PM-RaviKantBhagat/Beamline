@@ -1,13 +1,23 @@
-# Synthetic seed data
+# Greenwood Residency synthetic seed
 
-Run from `apps/api` after applying migrations:
+Run from repository root after applying migrations:
 
 ```bash
+cd apps/api
 python -m app.demo_seed
 ```
 
-Seed is deterministic/idempotent and creates Greenwood Residency, Towers A/B, 5 floors per tower, 5 flats per floor (50 total), and six synthetic role identities.
+The seed is deterministic and idempotent. It creates:
+- Greenwood Residency in Asia/Kolkata.
+- Towers A and B; five floors per tower; five flats per floor (50 total).
+- Six synthetic identities: manager, secretary, treasurer, owner, tenant and vendor.
+- Three synthetic vendors, six assets, three knowledge documents and full-text-search chunks.
+- No real resident PII, phone numbers, bank accounts or personal addresses.
 
-Demo password for every seeded identity: `GreenwoodDemo!2026` (local demo only; override `DEMO_PASSWORD` before exposing a demo deployment). Seed data contains no real resident information.
+All seeded accounts use the local demo password `GreenwoodDemo!2026`. Change it before any shared demo environment; never use these credentials in production.
 
-The initial Phase 1 seed establishes the identity and hierarchy baseline. Asset/vendor/RAG and sample import fixtures are added in their respective phases.
+## Fixtures
+- `fixtures/whatsapp_export.csv`: synthetic sample messages for the future human-reviewed WhatsApp import workflow.
+- `fixtures/bank_statement.csv`: synthetic statement rows with integer-paise amounts for future bank reconciliation.
+
+These CSVs are fixtures only. Import/reconciliation workflows are not represented as complete in Phase 1.
