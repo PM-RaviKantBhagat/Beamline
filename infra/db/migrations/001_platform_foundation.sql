@@ -159,3 +159,12 @@ create policy audit_read_scope on audit_logs for select using (app_role() in ('m
 
 -- Auth bootstrap queries must run through a dedicated least-privilege auth DB role/service path.
 -- Never grant the browser direct database access or expose the service credential.
+
+
+-- Explicit grants: the API role is not the schema owner. RLS remains active.
+grant usage on schema public to beamline_app, beamline_auth;
+grant select, insert, update, delete on all tables in schema public to beamline_app;
+grant usage, select on all sequences in schema public to beamline_app;
+grant select on users, memberships, societies to beamline_auth;
+alter default privileges in schema public grant select, insert, update, delete on tables to beamline_app;
+alter default privileges in schema public grant usage, select on sequences to beamline_app;
