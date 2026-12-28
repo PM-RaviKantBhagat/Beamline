@@ -55,6 +55,13 @@ jobs:
         run: python -m app.demo_seed
         env:
           PYTHONPATH: apps/api
+      - name: Verify migrations and seed are repeatable
+        run: |
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/001_platform_foundation.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/002_phase1_reference_domains.sql
+          python -m app.demo_seed
+        env:
+          PYTHONPATH: apps/api
       - name: Verify RLS isolation
         run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/tests/rls_smoke.sql
       - run: pytest
