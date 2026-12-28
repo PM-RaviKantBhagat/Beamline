@@ -1,0 +1,76 @@
+from uuid import UUID
+from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from .config import settings
+from .db import get_db, set_request_context
+from .schemas import LoginRequest, SessionResponse, UserContext
+from .security import create_access_token, decode_access_token, verify_password
+
+app = FastAPI(title="beamline API", version="0.1.0", openapi_url="/api/v1/openapi.json")
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True,
+                   allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key"])
+bearer = HTTPBearer(auto_error=False)
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "beamline-api"}
+
+@app.get("/ready")
+def ready(db: Session = Depends(get_db)):
+    db.execute(text("select 1"))
+    return {"status": "ready", "database": "connected"}
+
+def current_claims(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> dict:
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+    return decode_access_token(credentials.credentials)
+
+@app.post("/api/v1/auth/login", response_model=SessionResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    result = db.execute(text("""
+      select u.id::text user_id, u.email, u.display_name, u.password_hash,
+             s.id::text society_id, s.name society_name, m.role, m.flat_id::text flat_id
+      from users u join memberships m on m.user_id=u.id and m.status='active'
+      join societies s on s.id=m.society_id and s.status='active'
+      where lower(u.email)=lower(:email) and u.status='active'
+      order by case when :role is not null and m.role=:role then 0 else 1 end
+      limit 1
+    """), {"email": payload.email, "role": payload.role}).mappings().first()
+    if not result or not verify_password(payload.password, result["password_hash"]):
+        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    token = create_access_token(user_id=result["user_id"], society_id=result["society_id"], role=result["role"], flat_id=result["flat_id"])
+    user = UserContext(user_id=result["user_id"], society_id=result["society_id"], society_name=result["society_name"], role=result["role"], flat_id=result["flat_id"])
+    return SessionResponse(access_token=token, user=user)
+
+@app.get("/api/v1/auth/me", response_model=UserContext)
+def me(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    row = db.execute(text("""
+      select u.id::text user_id, s.id::text society_id, s.name society_name, m.role, m.flat_id::text flat_id
+      from users u join memberships m on m.user_id=u.id and m.status='active'
+      join societies s on s.id=m.society_id and s.status='active'
+      where u.id=:user_id and s.id=:society_id and m.role=:role
+    """), claims).mappings().first()
+    if not row:
+        raise HTTPException(status_code=403, detail="Membership is no longer active")
+    return UserContext(**row)
+
+@app.get("/api/v1/context")
+def context(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"], role=claims["role"], flat_id=claims.get("flat_id"))
+    return {"society_id": claims["society_id"], "role": claims["role"], "flat_id": claims.get("flat_id"), "permissions_source": "server_verified_membership"}
+
+@app.get("/api/v1/society/overview")
+def society_overview(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"], role=claims["role"], flat_id=claims.get("flat_id"))
+    row = db.execute(text("""
+      select s.name, count(distinct f.id) flat_count, count(distinct t.id) tower_count
+      from societies s left join towers t on t.society_id=s.id
+      left join floors fl on fl.tower_id=t.id left join flats f on f.floor_id=fl.id
+      where s.id=:society_id group by s.id, s.name
+    """), claims).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Society not found")
+    return {"data": dict(row), "meta": {"source": "database"}}
