@@ -12,6 +12,8 @@ select set_config('test.society_one', (select id::text from societies where slug
 select set_config('test.society_two', (select id::text from societies where slug='isolation-fixture'), true);
 select set_config('test.owner_id', (select id::text from users where email='resident@greenwood.demo'), true);
 select set_config('test.other_user_id', (select id::text from users where email='tenant@greenwood.demo'), true);
+select set_config('test.vendor_one_id', (select id::text from users where email='vendor@greenwood.demo'), true);
+select set_config('test.vendor_two_id', (select id::text from users where email='vendor2@greenwood.demo'), true);
 select set_config('test.own_flat_id', (
   select flat_id::text from memberships
   where user_id=(select id from users where email='resident@greenwood.demo')
@@ -29,8 +31,8 @@ select set_config('app.flat_id', current_setting('test.own_flat_id'), true);
 
 set local role beamline_app;
 
-do $$
-declare own_count integer; cross_society_count integer; cross_flat_count integer; other_membership_count integer;
+do $
+declare own_count integer; cross_society_count integer; cross_flat_count integer; other_membership_count integer; committee_doc_count integer; vendor_count integer; other_vendor_count integer;
 begin
   if current_setting('app.user_id',true) is null or current_setting('app.society_id',true) is null then
     raise exception 'RLS context missing';
@@ -43,6 +45,16 @@ begin
   if cross_flat_count <> 0 then raise exception 'Cross-flat access leaked a different flat'; end if;
   select count(*) into other_membership_count from memberships where user_id=current_setting('test.other_user_id')::uuid;
   if other_membership_count <> 0 then raise exception 'Tenant-to-owner membership access leaked % rows', other_membership_count; end if;
-end $$;
+  select count(*) into committee_doc_count from knowledge_documents where visibility='committee';
+  if committee_doc_count <> 0 then raise exception 'Resident can read committee-only documents'; end if;
+
+  perform set_config('app.user_id', current_setting('test.vendor_one_id'), true);
+  perform set_config('app.role', 'vendor', true);
+  perform set_config('app.flat_id', '', true);
+  select count(*) into vendor_count from vendors;
+  if vendor_count <> 1 then raise exception 'Vendor should see only its own vendor record, got %', vendor_count; end if;
+  select count(*) into other_vendor_count from vendors where user_id=current_setting('test.vendor_two_id')::uuid;
+  if other_vendor_count <> 0 then raise exception 'Vendor-to-vendor access leaked % rows', other_vendor_count; end if;
+end $;
 
 rollback;
