@@ -14,6 +14,7 @@ DEMO_USERS = [
     ("resident@greenwood.demo", "Aarav Resident", "owner", "A-101"),
     ("tenant@greenwood.demo", "Mira Tenant", "tenant", "A-102"),
     ("vendor@greenwood.demo", "Northstar Plumbing", "vendor", None),
+    ("vendor2@greenwood.demo", "Apex Lift Services", "vendor", None),
 ]
 
 def seed() -> None:
@@ -63,10 +64,11 @@ def seed() -> None:
             """), {"society_id": society_id, "user_id": user_id, "role": role, "flat_id": flat_id})
         manager_id = db.execute(text("select id from users where email='manager@greenwood.demo'")).scalar_one()
         vendor_user_id = db.execute(text("select id from users where email='vendor@greenwood.demo'")).scalar_one()
+        vendor2_user_id = db.execute(text("select id from users where email='vendor2@greenwood.demo'")).scalar_one()
 
         for name, category, email, user_id in [
             ("Northstar Plumbing", "Plumbing", "vendor@greenwood.demo", vendor_user_id),
-            ("Apex Lift Services", "Elevator AMC", "service@apex.demo", None),
+            ("Apex Lift Services", "Elevator AMC", "vendor2@greenwood.demo", vendor2_user_id),
             ("BrightSpark Electricals", "Electrical", "ops@brightspark.demo", None),
         ]:
             db.execute(text("""
@@ -108,7 +110,7 @@ def seed() -> None:
             """), {"society_id": society_id, "document_id": document_id, "content": body})
 
         db.commit()
-        print("Seed complete: Greenwood Residency, 2 towers, 50 synthetic flats, 3 vendors, 6 assets, 3 knowledge documents and 6 demo identities.")
+        print("Seed complete: Greenwood Residency, 2 towers, 50 synthetic flats, 3 vendors, 6 assets, 3 knowledge documents and 7 demo identities.")
     except Exception:
         db.rollback()
         raise
