@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { Activity, AlertCircle, ArrowDownRight, ArrowUpRight, Bell, Building2, CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, Command, CreditCard, FileText, LayoutDashboard, LifeBuoy, LogOut, Menu, Search, Settings, ShieldCheck, Users, Wrench, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Activity, AlertCircle, Bell, Building2, CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, Command, CreditCard, FileText, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, Users, Wrench, X } from "lucide-react";
 import { api, login, type Session } from "./lib/api";
 
 const roleAccounts = [
@@ -65,6 +65,6 @@ function App() {
     <footer>beamline <span>·</span> Society operations, clearly managed. <span className="footer-right">Synthetic demo environment</span></footer></main></div>
   </div>;
 }
-function Stat({label,value,hint,icon,tone}:{label:string;value:string;hint:string;icon:React.ReactNode;tone?:string}) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><span className="stat-icon">{icon}</span></div><strong className={tone === "green" ? "green-value" : ""}>{value}</strong><small>{hint}</small></div>; }
+function Stat({label,value,hint,icon,tone}:{label:string;value:string;hint:string;icon:ReactNode;tone?:string}) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><span className="stat-icon">{icon}</span></div><strong className={tone === "green" ? "green-value" : ""}>{value}</strong><small>{hint}</small></div>; }
 function Module({icon,title,detail,phase}:{icon:React.ReactNode;title:string;detail:string;phase:string}) { return <div className="module-card"><div className="module-icon">{icon}</div><div className="module-copy"><b>{title}</b><small>{detail}</small></div><span className="module-phase">PHASE {phase}</span></div>; }
 export default App;
