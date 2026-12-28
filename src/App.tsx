@@ -23,7 +23,7 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
   const selected = roleAccounts.find(x => x.role === role)!;
   async function submit() {
     setBusy(true); setError("");
-    try { onLogin(await login(selected.email, "GreenwoodDemo!2026")); }
+    try { onLogin(await login(selected.email, "GreenwoodDemo!2026", selected.role)); }
     catch (e) { setError(e instanceof Error ? e.message : "Unable to sign in. Check that the API is running."); }
     finally { setBusy(false); }
   }
