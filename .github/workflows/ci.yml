@@ -49,6 +49,8 @@ jobs:
         run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/bootstrap/001_roles.sql
       - name: Apply platform migration
         run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/001_platform_foundation.sql
+      - name: Apply Phase 1 reference domains migration
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/002_phase1_reference_domains.sql
       - name: Seed synthetic Greenwood Residency
         run: python -m app.demo_seed
         env:
