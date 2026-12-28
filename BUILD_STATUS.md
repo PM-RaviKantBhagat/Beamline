@@ -35,11 +35,11 @@ Last updated: 2026-12-28
 
 ## Known validation gaps — do not mark Phase 1 complete
 - [x] Frontend dependency install, TypeScript check and production build passed in CI run 52286708997.
-- [ ] Confirm Python unit and auth API tests pass after the login query cast fix.
+- [x] CI run 52286917585: Python suite passed (7 tests) after the login query cast fix.
 - [x] CI run 52286708997: both migrations, synthetic seed and RLS smoke checks passed.
 - [x] CI run 52286708997: frontend typecheck and production build passed.
 - [ ] CI pytest initially failed on an untyped optional role parameter in the login query; fixed with an explicit text cast in commit bb2e674. Re-run pending.
-- [ ] Inspect CI evidence for runtime DB role grants and RLS negative cases.
+- [x] CI run 52286917585: runtime role grants and RLS negative cases passed.
 - [ ] Verify login and membership revocation end-to-end using the dedicated auth lookup connection.
 - [ ] Add original PRD/UI handoff PDFs and ten named mockup PNGs to repository docs when supplied.
 - [ ] Expand RLS coverage and API authorization tests for missing/invalid context, cross-society, cross-flat, tenant-to-owner, vendor-to-vendor and committee-document denial.
