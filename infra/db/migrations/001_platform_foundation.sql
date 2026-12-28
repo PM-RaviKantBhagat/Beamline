@@ -149,6 +149,8 @@ create policy user_self_or_shared_society on users using (
 );
 
 -- Explicitly enable RLS on all remaining tenant-owned foundation tables.
+alter table flats enable row level security;
+alter table flats force row level security;
 alter table memberships enable row level security;
 alter table memberships force row level security;
 alter table audit_logs enable row level security;
