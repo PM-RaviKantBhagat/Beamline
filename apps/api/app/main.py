@@ -39,7 +39,7 @@ def login(payload: LoginRequest, response: Response):
           from users u join memberships m on m.user_id=u.id and m.status='active'
           join societies s on s.id=m.society_id and s.status='active'
           where lower(u.email)=lower(:email) and u.status='active'
-            and (:role is null or m.role=:role)
+            and (cast(:role as text) is null or m.role=cast(:role as text))
           order by s.name limit 1
         """), {"email": payload.email, "role": payload.role}).mappings().first()
     if not result or not verify_password(payload.password, result["password_hash"]):
