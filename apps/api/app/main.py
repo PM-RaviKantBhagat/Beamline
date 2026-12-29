@@ -87,3 +87,7 @@ def society_overview(claims: dict = Depends(current_claims), db: Session = Depen
     if not row:
         raise HTTPException(status_code=404, detail="Society not found")
     return {"data": dict(row), "meta": {"source": "database"}}
+
+
+from .operations import router as operations_router
+app.include_router(operations_router)
