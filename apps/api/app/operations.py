@@ -259,3 +259,65 @@ def notifications(claims: dict=Depends(current_claims),db: Session=Depends(get_d
       from notifications where society_id=:sid and recipient_user_id=:uid order by created_at desc limit 50"""),
       {"sid":claims["society_id"],"uid":claims["sub"]}).mappings().all()
     return {"data":[dict(x) for x in rows]}
+
+class WorkOrderResponse(BaseModel):
+    action: str
+    reason: str | None = Field(default=None, max_length=1000)
+    eta_at: datetime | None = None
+    completion_notes: str | None = Field(default=None, max_length=2000)
+
+@router.get("/work-orders")
+def list_work_orders(claims: dict=Depends(current_claims),db: Session=Depends(get_db)):
+    scoped(db,claims)
+    rows=db.execute(text("""
+      select w.id::text,w.ticket_id::text,w.vendor_id::text,w.assignee_user_id::text,w.instructions,w.status,
+       w.eta_at,w.due_at,w.decline_reason,w.completion_notes,w.created_at,t.ticket_number,t.title ticket_title
+      from work_orders w left join tickets t on t.id=w.ticket_id
+      where w.society_id=:sid order by w.created_at desc limit 100
+    """),{"sid":claims["society_id"]}).mappings().all()
+    return {"data":[dict(x) for x in rows]}
+
+@router.post("/work-orders/{work_order_id}/respond")
+def respond_work_order(work_order_id: UUID,payload: WorkOrderResponse,claims: dict=Depends(current_claims),db: Session=Depends(get_db)):
+    scoped(db,claims)
+    allowed={"acknowledge":"acknowledged","decline":"declined","start":"in_progress","block":"blocked","complete":"completed"}
+    if payload.action not in allowed: raise HTTPException(422,"Unsupported work-order action")
+    row=db.execute(text("""
+      select id::text,ticket_id::text,status,assignee_user_id::text,vendor_id::text
+      from work_orders where id=:id
+    """),{"id":work_order_id}).mappings().first()
+    if not row: raise HTTPException(404,"Work order not found")
+    if claims["role"] not in MANAGER_ROLES and row["assignee_user_id"]!=claims["sub"]:
+        vendor_match=db.execute(text("select 1 from vendors where id=cast(:vid as uuid) and user_id=cast(:uid as uuid)"),
+          {"vid":row["vendor_id"],"uid":claims["sub"]}).first() if row["vendor_id"] else None
+        if not vendor_match: raise HTTPException(403,"This work order is not assigned to you")
+    target=allowed[payload.action]
+    if payload.action=="decline" and not payload.reason: raise HTTPException(422,"A reason is required to decline")
+    if payload.action=="complete" and not payload.completion_notes: raise HTTPException(422,"Completion notes are required")
+    updated=db.execute(text("""
+      update work_orders set status=:status,eta_at=coalesce(:eta,eta_at),
+       decline_reason=case when :status='declined' then :reason else decline_reason end,
+       completion_notes=case when :status='completed' then :notes else completion_notes end,updated_at=now()
+      where id=:id returning id::text,status,eta_at,decline_reason,completion_notes,updated_at
+    """),{"status":target,"eta":payload.eta_at,"reason":payload.reason,"notes":payload.completion_notes,"id":work_order_id}).mappings().one()
+    if row["ticket_id"]:
+      ticket_status={"acknowledged":"acknowledged","in_progress":"in_progress","blocked":"waiting_for_parts","completed":"resolved_pending_confirmation"}.get(target)
+      if ticket_status:
+        db.execute(text("update tickets set status=:status,updated_at=now() where id=cast(:id as uuid)"),
+          {"status":ticket_status,"id":row["ticket_id"]})
+        db.execute(text("""insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,to_status,message,visibility)
+          values(:sid,cast(:id as uuid),:uid,'work_order_update',:status,:message,'resident')"""),
+          {"sid":claims["society_id"],"id":row["ticket_id"],"uid":claims["sub"],"status":ticket_status,
+           "message":payload.completion_notes or payload.reason or f"Assignee updated work: {target}"})
+    db.commit()
+    return {"data":dict(updated)}
+
+@router.post("/notifications/{notification_id}/read")
+def mark_notification_read(notification_id: UUID,claims: dict=Depends(current_claims),db: Session=Depends(get_db)):
+    scoped(db,claims)
+    row=db.execute(text("""update notifications set read_at=coalesce(read_at,now())
+      where id=:id and recipient_user_id=cast(:uid as uuid) returning id::text,read_at"""),
+      {"id":notification_id,"uid":claims["sub"]}).mappings().first()
+    if not row: raise HTTPException(404,"Notification not found")
+    db.commit()
+    return {"data":dict(row)}
