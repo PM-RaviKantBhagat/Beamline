@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Activity, AlertCircle, Bell, Building2, CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, Command, CreditCard, FileText, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, Users, Wrench, X } from "lucide-react";
 import { api, login, type Session, type UserContext } from "./lib/api";
 import OperationsPage from "./OperationsPage";
+import CommandCenter from "./CommandCenter";
 
 const roleAccounts = [
   { role: "manager", label: "Society manager", email: "manager@greenwood.demo" },
@@ -57,6 +58,7 @@ function App() {
   if (!session) return <Login onLogin={signIn}/>;
   const roleLabel = roleAccounts.find(r => r.role === session.user.role)?.label || session.user.role;
   if (location.pathname === "/tickets") return <OperationsPage role={session.user.role}/>;
+  if (location.pathname === "/manager") return <CommandCenter role={session.user.role}/>;
   const visibleNav = nav.map(group => ({ ...group, items: group.items.filter(item => item.roles.includes(session.user.role)) })).filter(group => group.items.length > 0);
   return <div className="app-shell">
     <aside className={mobileOpen ? "sidebar open" : "sidebar"}>
