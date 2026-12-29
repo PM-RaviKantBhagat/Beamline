@@ -18,3 +18,6 @@ def test_core_operations_routes_are_registered():
     assert "/api/v1/tickets/{ticket_id}/assign" in paths
     assert "/api/v1/tasks" in paths
     assert "/api/v1/activity" in paths
+    assert "/api/v1/work-orders" in paths
+    assert "/api/v1/work-orders/{work_order_id}/respond" in paths
+    assert "/api/v1/notifications/{notification_id}/read" in paths
