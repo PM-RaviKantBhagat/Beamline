@@ -24,6 +24,25 @@ def test_core_operations_routes_are_registered():
 
 
 def test_assignee_transition_scope_is_limited_to_assigned_resources():
-    from app.operations import MANAGER_ROLES
-    assert "vendor" not in MANAGER_ROLES
-    assert "direct_staff" not in MANAGER_ROLES
+    from app.operations import can_assignee_update_ticket
+
+    assert can_assignee_update_ticket(
+        role="direct_staff", user_id="staff-1", assigned_user_id="staff-1",
+        is_vendor_owner=False, target="in_progress"
+    )
+    assert not can_assignee_update_ticket(
+        role="direct_staff", user_id="staff-2", assigned_user_id="staff-1",
+        is_vendor_owner=False, target="in_progress"
+    )
+    assert can_assignee_update_ticket(
+        role="vendor", user_id="vendor-user", assigned_user_id=None,
+        is_vendor_owner=True, target="resolved_pending_confirmation"
+    )
+    assert not can_assignee_update_ticket(
+        role="vendor", user_id="other-vendor", assigned_user_id=None,
+        is_vendor_owner=False, target="in_progress"
+    )
+    assert not can_assignee_update_ticket(
+        role="vendor", user_id="vendor-user", assigned_user_id=None,
+        is_vendor_owner=True, target="closed"
+    )
