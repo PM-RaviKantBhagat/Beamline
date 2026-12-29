@@ -207,3 +207,9 @@ create policy activity_read_scope on activity_events for select using (
   ))
  )
 );
+
+drop policy if exists notifications_insert_scope on notifications;
+create policy notifications_insert_scope on notifications for insert with check (
+ society_id=app_society_id() and app_user_id() is not null
+ and app_role() in ('manager','secretary','president','security_head')
+);
