@@ -21,3 +21,9 @@ def test_core_operations_routes_are_registered():
     assert "/api/v1/work-orders" in paths
     assert "/api/v1/work-orders/{work_order_id}/respond" in paths
     assert "/api/v1/notifications/{notification_id}/read" in paths
+
+
+def test_assignee_transition_scope_is_limited_to_assigned_resources():
+    from app.operations import MANAGER_ROLES
+    assert "vendor" not in MANAGER_ROLES
+    assert "direct_staff" not in MANAGER_ROLES
