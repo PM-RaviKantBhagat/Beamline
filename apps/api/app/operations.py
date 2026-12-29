@@ -32,6 +32,16 @@ def scoped(db: Session, claims: dict):
 def rowdict(row):
     return dict(row) if row else None
 
+def can_assignee_update_ticket(*, role: str, user_id: str, assigned_user_id: str | None,
+                               is_vendor_owner: bool, target: str) -> bool:
+    allowed_targets = {"acknowledged", "in_progress", "waiting_for_parts",
+                       "waiting_for_resident", "waiting_for_approval",
+                       "resolved_pending_confirmation"}
+    return target in allowed_targets and (
+        (role == "direct_staff" and assigned_user_id == user_id)
+        or (role == "vendor" and is_vendor_owner)
+    )
+
 class TicketCreate(BaseModel):
     title: str = Field(min_length=4, max_length=160)
     description: str = Field(min_length=8, max_length=5000)
@@ -171,8 +181,10 @@ def transition_ticket(ticket_id: UUID, payload: TransitionInput, claims: dict = 
           select 1 from vendors where id=cast(:vendor_id as uuid) and user_id=cast(:user_id as uuid)
         """), {"vendor_id":ticket["vendor_id"],"user_id":claims["sub"]}).first()
     is_assigned_vendor = role == "vendor" and vendor_match is not None
-    assignee_targets = {"acknowledged","in_progress","waiting_for_parts","waiting_for_resident","waiting_for_approval","resolved_pending_confirmation"}
-    if not (is_manager or is_reporter_reopen or ((is_assigned_staff or is_assigned_vendor) and target in assignee_targets)):
+    if not (is_manager or is_reporter_reopen or can_assignee_update_ticket(
+        role=role, user_id=claims["sub"], assigned_user_id=ticket["assignee_user_id"],
+        is_vendor_owner=is_assigned_vendor, target=target
+    )):
         raise HTTPException(403,"You are not allowed to change this ticket")
     if target=="reopened" and not payload.reason: raise HTTPException(422,"A reopen reason is required")
     visibility = "resident" if payload.resident_update else "internal"
