@@ -153,12 +153,26 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
 @router.post("/tickets/{ticket_id}/transition")
 def transition_ticket(ticket_id: UUID, payload: TransitionInput, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
     scoped(db, claims)
-    ticket = db.execute(text("select id,status,priority,reporter_user_id::text reporter_user_id from tickets where id=:id"),{"id":ticket_id}).mappings().first()
+    ticket = db.execute(text("""
+      select id,status,priority,reporter_user_id::text reporter_user_id,
+       assignee_user_id::text assignee_user_id,vendor_id::text vendor_id
+      from tickets where id=:id
+    """),{"id":ticket_id}).mappings().first()
     if not ticket: raise HTTPException(404,"Ticket not found")
     target = payload.to_status
     if target not in TRANSITIONS.get(ticket["status"],set()): raise HTTPException(409,f"Transition {ticket['status']} → {target} is not allowed")
     role = claims["role"]
-    if role not in MANAGER_ROLES and not (role in {"vendor","direct_staff"} and target in {"acknowledged","in_progress","waiting_for_parts","resolved_pending_confirmation"}) and not (ticket["reporter_user_id"]==claims["sub"] and target=="reopened"):
+    is_manager = role in MANAGER_ROLES
+    is_reporter_reopen = ticket["reporter_user_id"] == claims["sub"] and target == "reopened"
+    is_assigned_staff = role == "direct_staff" and ticket["assignee_user_id"] == claims["sub"]
+    vendor_match = None
+    if role == "vendor" and ticket["vendor_id"]:
+        vendor_match = db.execute(text("""
+          select 1 from vendors where id=cast(:vendor_id as uuid) and user_id=cast(:user_id as uuid)
+        """), {"vendor_id":ticket["vendor_id"],"user_id":claims["sub"]}).first()
+    is_assigned_vendor = role == "vendor" and vendor_match is not None
+    assignee_targets = {"acknowledged","in_progress","waiting_for_parts","waiting_for_resident","waiting_for_approval","resolved_pending_confirmation"}
+    if not (is_manager or is_reporter_reopen or ((is_assigned_staff or is_assigned_vendor) and target in assignee_targets)):
         raise HTTPException(403,"You are not allowed to change this ticket")
     if target=="reopened" and not payload.reason: raise HTTPException(422,"A reopen reason is required")
     visibility = "resident" if payload.resident_update else "internal"
