@@ -129,7 +129,7 @@ def seed() -> None:
             if flat_number:
                 flat_id = db.execute(text("""select f.id from flats f where f.society_id=:sid and f.flat_number=:flat limit 1"""),
                                      {"sid": society_id, "flat": flat_number}).scalar_one()
-            reporter_id = manager_id if scope == "common_area" else db.execute(
+            reporter_id = manager_id if scope == "common_area" or flat_number != "A-102" else db.execute(
                 text("select id from users where email='tenant@greenwood.demo'")).scalar_one()
             db.execute(text("""
               insert into tickets(society_id,flat_id,reporter_user_id,category,title,description,location_scope,location_label,
@@ -161,7 +161,6 @@ def seed() -> None:
         """), {"sid": society_id, "manager": manager_id})
         db.commit()
         print("Seed complete: Greenwood Residency, 2 towers, 50 synthetic flats, 3 vendors, 6 assets, 3 knowledge documents, 7 identities, 12 tickets and 4 planner tasks.")
-        print("Seed complete: Greenwood Residency, 2 towers, 50 synthetic flats, 3 vendors, 6 assets, 3 knowledge documents and 7 demo identities.")
     except Exception:
         db.rollback()
         raise
