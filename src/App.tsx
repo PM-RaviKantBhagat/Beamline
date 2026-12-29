@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Activity, AlertCircle, Bell, Building2, CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, Command, CreditCard, FileText, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, Users, Wrench, X } from "lucide-react";
 import { api, login, type Session, type UserContext } from "./lib/api";
+import OperationsPage from "./OperationsPage";
 
 const roleAccounts = [
   { role: "manager", label: "Society manager", email: "manager@greenwood.demo" },
@@ -55,12 +56,13 @@ function App() {
   if (checkingSession) return <main className="login-page"><div className="login-card"><Brand/><p className="muted">Checking your secure session…</p></div></main>;
   if (!session) return <Login onLogin={signIn}/>;
   const roleLabel = roleAccounts.find(r => r.role === session.user.role)?.label || session.user.role;
+  if (location.pathname === "/tickets") return <OperationsPage role={session.user.role}/>;
   const visibleNav = nav.map(group => ({ ...group, items: group.items.filter(item => item.roles.includes(session.user.role)) })).filter(group => group.items.length > 0);
   return <div className="app-shell">
     <aside className={mobileOpen ? "sidebar open" : "sidebar"}>
       <div className="sidebar-top"><Brand/><button className="icon-btn mobile-close" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X size={18}/></button></div>
       <div className="society-switch"><span className="society-avatar">G</span><span className="society-name"><b>{session.user.society_name}</b><small>Residential society</small></span><ChevronDown size={15}/></div>
-      <nav>{visibleNav.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => { const Icon = item.icon; const active = location.pathname === item.path; return <button key={item.path} className={active ? "nav-item active" : "nav-item"} disabled={item.phase > 1} title={item.phase > 1 ? `Available in Phase ${item.phase}` : undefined} onClick={() => { if (item.phase === 1) navigate(item.path); setMobileOpen(false); }}><Icon size={17}/>{item.label}{item.phase > 1 && <span className="nav-soon">Phase {item.phase}</span>}</button>; })}</div>)}</nav>
+      <nav>{visibleNav.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => { const Icon = item.icon; const active = location.pathname === item.path; return <button key={item.path} className={active ? "nav-item active" : "nav-item"} disabled={item.phase > 2} title={item.phase > 2 ? `Available in Phase ${item.phase}` : undefined} onClick={() => { if (item.phase <= 2) navigate(item.path); setMobileOpen(false); }}><Icon size={17}/>{item.label}{item.phase > 1 && <span className="nav-soon">Phase {item.phase}</span>}</button>; })}</div>)}</nav>
       <div className="sidebar-bottom"><button className="nav-item" disabled title="Society settings are scheduled for a later phase"><Settings size={17}/>Settings <span className="nav-soon">Later</span></button><button className="nav-item" disabled title="Help centre is not available in Phase 1"><CircleHelp size={17}/>Help & support <span className="nav-soon">Later</span></button><div className="profile"><div className="avatar">{roleLabel.slice(0,1)}</div><div className="profile-copy"><b>{roleLabel}</b><small>{session.user.role}</small></div><button className="icon-btn" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={16}/></button></div></div>
     </aside>
     {mobileOpen && <button className="scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)}/>}
