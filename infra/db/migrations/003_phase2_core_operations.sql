@@ -183,3 +183,27 @@ drop policy if exists activity_insert_scope on activity_events;
 create policy activity_insert_scope on activity_events for insert with check (society_id=app_society_id() and actor_user_id=app_user_id());
 
 grant select,insert,update,delete on tickets,ticket_events,tasks,work_orders,notifications,activity_events to beamline_app;
+
+-- Assignees can update their own ticket/work-order progress; residents can reopen their own ticket.
+drop policy if exists tickets_assignee_update on tickets;
+create policy tickets_assignee_update on tickets for update using (
+ society_id=app_society_id() and (
+  assignee_user_id=app_user_id()
+  or (app_role()='vendor' and exists(select 1 from vendors v where v.id=tickets.vendor_id and v.user_id=app_user_id()))
+  or ((reporter_user_id=app_user_id() or flat_id=app_flat_id()) and app_role() in ('owner','tenant'))
+ )
+) with check (society_id=app_society_id());
+drop policy if exists tasks_assignee_update on tasks;
+create policy tasks_assignee_update on tasks for update using (
+ society_id=app_society_id() and assigned_to=app_user_id()
+) with check (society_id=app_society_id() and assigned_to=app_user_id());
+drop policy if exists activity_read_scope on activity_events;
+create policy activity_read_scope on activity_events for select using (
+ society_id=app_society_id() and (
+  app_role() in ('manager','secretary','president','security_head')
+  or (visibility='resident' and entity_type='ticket' and exists(
+    select 1 from tickets t where t.id=activity_events.entity_id
+      and (t.reporter_user_id=app_user_id() or t.flat_id=app_flat_id())
+  ))
+ )
+);
