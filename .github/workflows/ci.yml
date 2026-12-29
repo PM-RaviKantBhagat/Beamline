@@ -1,7 +1,7 @@
 name: beamline CI
 on:
   push:
-    branches: [main, "phase-1/**"]
+    branches: [main, "phase-1/**", "phase-2/**"]
   pull_request:
     branches: [main]
 concurrency:
@@ -51,14 +51,17 @@ jobs:
         run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/001_platform_foundation.sql
       - name: Apply Phase 1 reference domains migration
         run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/002_phase1_reference_domains.sql
+      - name: Apply Phase 2 core operations migration
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/003_phase2_core_operations.sql
       - name: Seed synthetic Greenwood Residency
         run: python -m app.demo_seed
         env:
           PYTHONPATH: apps/api
-      - name: Apply Phase 2 core operations migration\n        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/003_phase2_core_operations.sql\n      - name: Verify migrations and seed are repeatable
+      - name: Verify migrations and seed are repeatable
         run: |
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/001_platform_foundation.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/002_phase1_reference_domains.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/003_phase2_core_operations.sql
           python -m app.demo_seed
         env:
           PYTHONPATH: apps/api
