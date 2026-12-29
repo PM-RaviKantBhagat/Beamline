@@ -55,7 +55,7 @@ jobs:
         run: python -m app.demo_seed
         env:
           PYTHONPATH: apps/api
-      - name: Verify migrations and seed are repeatable
+      - name: Apply Phase 2 core operations migration\n        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/003_phase2_core_operations.sql\n      - name: Verify migrations and seed are repeatable
         run: |
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/001_platform_foundation.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/002_phase1_reference_domains.sql
