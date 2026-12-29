@@ -1,0 +1,261 @@
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, Header
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from .db import get_db, set_request_context
+from .main import current_claims
+
+router = APIRouter(prefix="/api/v1", tags=["core-operations"])
+MANAGER_ROLES = {"manager", "secretary", "president", "security_head"}
+TRANSITIONS = {
+    "new": {"triaged", "cancelled"},
+    "triaged": {"assigned", "scheduled", "cancelled"},
+    "assigned": {"acknowledged", "scheduled", "cancelled"},
+    "scheduled": {"acknowledged", "cancelled"},
+    "acknowledged": {"in_progress", "waiting_for_parts", "waiting_for_resident", "waiting_for_approval"},
+    "in_progress": {"waiting_for_parts", "waiting_for_resident", "waiting_for_approval", "resolved_pending_confirmation"},
+    "waiting_for_parts": {"in_progress", "resolved_pending_confirmation"},
+    "waiting_for_resident": {"in_progress", "resolved_pending_confirmation"},
+    "waiting_for_approval": {"in_progress", "resolved_pending_confirmation"},
+    "resolved_pending_confirmation": {"closed", "reopened"},
+    "closed": {"reopened"},
+    "reopened": {"triaged", "assigned"},
+    "cancelled": set(),
+}
+
+def scoped(db: Session, claims: dict):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
+
+def rowdict(row):
+    return dict(row) if row else None
+
+class TicketCreate(BaseModel):
+    title: str = Field(min_length=4, max_length=160)
+    description: str = Field(min_length=8, max_length=5000)
+    category: str = Field(min_length=2, max_length=60)
+    flat_id: UUID | None = None
+    location_scope: str = "flat"
+    location_label: str | None = Field(default=None, max_length=160)
+    priority: str = "P2"
+    source_channel: str = "resident_portal"
+
+class TransitionInput(BaseModel):
+    to_status: str
+    reason: str | None = Field(default=None, max_length=1000)
+    resident_update: str | None = Field(default=None, max_length=1000)
+
+class AssignInput(BaseModel):
+    assignee_user_id: UUID | None = None
+    vendor_id: UUID | None = None
+    instructions: str = Field(min_length=5, max_length=3000)
+    due_at: datetime | None = None
+    eta_at: datetime | None = None
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=160)
+    description: str | None = Field(default=None, max_length=3000)
+    priority: str = "P2"
+    assigned_to: UUID | None = None
+    starts_at: datetime | None = None
+    due_at: datetime | None = None
+    estimated_minutes: int | None = Field(default=None, ge=1, le=1440)
+    time_block: str | None = Field(default=None, max_length=80)
+
+class TaskUpdate(BaseModel):
+    status: str
+
+@router.get("/operations/command-center")
+def command_center(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    counts = db.execute(text("""
+      select count(*) filter(where status not in ('closed','cancelled')) open_tickets,
+       count(*) filter(where priority='P0' and status not in ('closed','cancelled')) critical,
+       count(*) filter(where resolution_due_at < now() and status not in ('closed','cancelled')) overdue,
+       count(*) filter(where status='resolved_pending_confirmation') awaiting_confirmation
+      from tickets where society_id=:sid
+    """), {"sid": claims["society_id"]}).mappings().one()
+    tasks = db.execute(text("""
+      select id::text,title,priority,status,due_at,starts_at,time_block,estimated_minutes
+      from tasks where society_id=:sid and status not in ('completed','cancelled')
+      and (assigned_to=:uid or :role in ('manager','secretary','president','security_head'))
+      order by case priority when 'P0' then 0 when 'P1' then 1 when 'P2' then 2 else 3 end, due_at nulls last limit 8
+    """), {"sid": claims["society_id"], "uid": claims["sub"], "role": claims["role"]}).mappings().all()
+    urgent = db.execute(text("""
+      select id::text,ticket_number,title,category,priority,status,location_label,flat_id::text,
+       response_due_at,resolution_due_at,created_at
+      from tickets where society_id=:sid and status not in ('closed','cancelled')
+      order by case priority when 'P0' then 0 when 'P1' then 1 when 'P2' then 2 else 3 end,
+       resolution_due_at nulls last,created_at limit 8
+    """), {"sid": claims["society_id"]}).mappings().all()
+    return {"data":{"counts":dict(counts),"priorities":[dict(x) for x in urgent],"tasks":[dict(x) for x in tasks]}}
+
+@router.get("/tickets")
+def list_tickets(status_filter: str | None = None, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    rows = db.execute(text("""
+      select t.id::text,t.ticket_number,t.title,t.description,t.category,t.priority,t.status,t.location_scope,
+       t.location_label,t.flat_id::text,t.reporter_user_id::text,t.assignee_user_id::text,t.vendor_id::text,
+       t.response_due_at,t.resolution_due_at,t.expected_completion_at,t.resident_visible_update,t.created_at,t.updated_at,
+       u.display_name reporter_name
+      from tickets t join users u on u.id=t.reporter_user_id
+      where t.society_id=:sid and (:state is null or t.status=:state)
+      order by case t.priority when 'P0' then 0 when 'P1' then 1 when 'P2' then 2 else 3 end,t.created_at desc
+      limit 100
+    """), {"sid": claims["society_id"], "state": status_filter}).mappings().all()
+    return {"data":[dict(r) for r in rows]}
+
+@router.get("/tickets/{ticket_id}")
+def ticket_detail(ticket_id: UUID, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    ticket = db.execute(text("""
+      select t.*,t.id::text id,t.flat_id::text flat_id,t.reporter_user_id::text reporter_user_id,
+       t.assignee_user_id::text assignee_user_id,t.vendor_id::text vendor_id,u.display_name reporter_name
+      from tickets t join users u on u.id=t.reporter_user_id where t.id=:id
+    """), {"id":ticket_id}).mappings().first()
+    if not ticket: raise HTTPException(404,"Ticket not found")
+    events = db.execute(text("""
+      select e.id::text,e.event_type,e.from_status,e.to_status,e.message,e.visibility,e.created_at,u.display_name actor_name
+      from ticket_events e join users u on u.id=e.actor_user_id where e.ticket_id=:id order by e.created_at
+    """), {"id":ticket_id}).mappings().all()
+    return {"data":{"ticket":dict(ticket),"events":[dict(e) for e in events]}}
+
+@router.post("/tickets", status_code=201)
+def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims), db: Session = Depends(get_db),
+                  idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
+    scoped(db, claims)
+    if payload.priority not in {"P0","P1","P2","P3"}: raise HTTPException(422,"Invalid priority")
+    if payload.location_scope not in {"flat","common_area"}: raise HTTPException(422,"Invalid location scope")
+    flat_id = payload.flat_id or claims.get("flat_id")
+    if payload.location_scope == "flat" and not flat_id: raise HTTPException(422,"A flat is required for an inside-flat request")
+    now = datetime.now(timezone.utc)
+    hours = {"P0":2,"P1":12,"P2":24,"P3":72}[payload.priority]
+    ticket = db.execute(text("""
+      insert into tickets(society_id,flat_id,reporter_user_id,category,title,description,location_scope,location_label,
+       priority,source_channel,response_due_at,resolution_due_at)
+      values(:sid,:flat,:uid,:category,:title,:description,:scope,:location,:priority,:source,:response_due,:resolution_due)
+      returning id::text,ticket_number,title,status,priority,response_due_at,resolution_due_at,created_at
+    """), {"sid":claims["society_id"],"flat":flat_id,"uid":claims["sub"],"category":payload.category,
+      "title":payload.title,"description":payload.description,"scope":payload.location_scope,"location":payload.location_label,
+      "priority":payload.priority,"source":payload.source_channel,"response_due":now+timedelta(hours=1 if payload.priority=="P0" else 4),
+      "resolution_due":now+timedelta(hours=hours)}).mappings().one()
+    db.execute(text("""insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,to_status,message,visibility)
+      values(:sid,cast(:tid as uuid),:uid,'created','new','Complaint submitted','resident')"""),
+      {"sid":claims["society_id"],"tid":ticket["id"],"uid":claims["sub"]})
+    db.execute(text("""insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary,visibility)
+      values(:sid,:uid,'ticket',cast(:tid as uuid),'created',:summary,'resident')"""),
+      {"sid":claims["society_id"],"uid":claims["sub"],"tid":ticket["id"],"summary":f"Ticket #{ticket['ticket_number']} created: {payload.title}"})
+    db.commit()
+    return {"data":dict(ticket)}
+
+@router.post("/tickets/{ticket_id}/transition")
+def transition_ticket(ticket_id: UUID, payload: TransitionInput, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    ticket = db.execute(text("select id,status,priority,reporter_user_id::text reporter_user_id from tickets where id=:id"),{"id":ticket_id}).mappings().first()
+    if not ticket: raise HTTPException(404,"Ticket not found")
+    target = payload.to_status
+    if target not in TRANSITIONS.get(ticket["status"],set()): raise HTTPException(409,f"Transition {ticket['status']} → {target} is not allowed")
+    role = claims["role"]
+    if role not in MANAGER_ROLES and not (role in {"vendor","direct_staff"} and target in {"acknowledged","in_progress","waiting_for_parts","resolved_pending_confirmation"}) and not (ticket["reporter_user_id"]==claims["sub"] and target=="reopened"):
+        raise HTTPException(403,"You are not allowed to change this ticket")
+    if target=="reopened" and not payload.reason: raise HTTPException(422,"A reopen reason is required")
+    visibility = "resident" if payload.resident_update else "internal"
+    updated = db.execute(text("""
+      update tickets set status=:status,updated_at=now(),
+       closed_at=case when :status='closed' then now() when :status='reopened' then null else closed_at end,
+       resolution_notes=case when :status='closed' then :reason else resolution_notes end,
+       resident_visible_update=coalesce(:resident_update,resident_visible_update)
+      where id=:id returning id::text,ticket_number,status,updated_at,closed_at
+    """),{"status":target,"reason":payload.reason,"resident_update":payload.resident_update,"id":ticket_id}).mappings().one()
+    db.execute(text("""insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,from_status,to_status,message,visibility)
+      values(:sid,:id,:uid,'status_changed',:old,:new,:message,:visibility)"""),
+      {"sid":claims["society_id"],"id":ticket_id,"uid":claims["sub"],"old":ticket["status"],"new":target,
+       "message":payload.reason or payload.resident_update or f"Status changed to {target}","visibility":visibility})
+    db.execute(text("""insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary,visibility)
+      values(:sid,:uid,'ticket',:id,'status_changed',:summary,:visibility)"""),
+      {"sid":claims["society_id"],"uid":claims["sub"],"id":ticket_id,"summary":f"Ticket #{updated['ticket_number']} moved to {target}","visibility":visibility})
+    if ticket["reporter_user_id"] != claims["sub"]:
+      db.execute(text("""insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+       values(:sid,cast(:recipient as uuid),:title,:body,'ticket','ticket',:id)"""),
+       {"sid":claims["society_id"],"recipient":ticket["reporter_user_id"],"title":f"Ticket #{updated['ticket_number']} updated",
+        "body":payload.resident_update or f"Your ticket status is now {target.replace('_',' ')}.","id":ticket_id})
+    db.commit()
+    return {"data":dict(updated)}
+
+@router.post("/tickets/{ticket_id}/assign", status_code=201)
+def assign_ticket(ticket_id: UUID, payload: AssignInput, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    if claims["role"] not in MANAGER_ROLES: raise HTTPException(403,"Manager permission required")
+    ticket = db.execute(text("select id,ticket_number,status from tickets where id=:id"),{"id":ticket_id}).mappings().first()
+    if not ticket: raise HTTPException(404,"Ticket not found")
+    if not payload.assignee_user_id and not payload.vendor_id: raise HTTPException(422,"Select a staff member or vendor")
+    updated = db.execute(text("""update tickets set assignee_user_id=:assignee,vendor_id=:vendor,status='assigned',
+      expected_completion_at=:due,updated_at=now() where id=:id returning id::text,ticket_number,status"""),
+      {"assignee":payload.assignee_user_id,"vendor":payload.vendor_id,"due":payload.due_at,"id":ticket_id}).mappings().one()
+    order = db.execute(text("""insert into work_orders(society_id,ticket_id,vendor_id,assignee_user_id,created_by,instructions,due_at,eta_at)
+      values(:sid,:ticket,:vendor,:assignee,:uid,:instructions,:due,:eta)
+      returning id::text,status,due_at,eta_at"""),
+      {"sid":claims["society_id"],"ticket":ticket_id,"vendor":payload.vendor_id,"assignee":payload.assignee_user_id,
+       "uid":claims["sub"],"instructions":payload.instructions,"due":payload.due_at,"eta":payload.eta_at}).mappings().one()
+    db.execute(text("""insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,from_status,to_status,message,visibility)
+      values(:sid,:id,:uid,'assigned',:old,'assigned',:message,'resident')"""),
+      {"sid":claims["society_id"],"id":ticket_id,"uid":claims["sub"],"old":ticket["status"],"message":"Work assigned"})
+    db.execute(text("""insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary)
+      values(:sid,:uid,'ticket',:id,'assigned',:summary)"""),
+      {"sid":claims["society_id"],"uid":claims["sub"],"id":ticket_id,"summary":f"Work order created for ticket #{ticket['ticket_number']}"})
+    db.commit()
+    return {"data":{"ticket":dict(updated),"work_order":dict(order)}}
+
+@router.get("/tasks")
+def list_tasks(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db,claims)
+    rows=db.execute(text("""select id::text,title,description,priority,status,assigned_to::text,starts_at,due_at,
+      estimated_minutes,time_block,created_at from tasks where society_id=:sid
+      order by due_at nulls last,created_at desc limit 100"""),{"sid":claims["society_id"]}).mappings().all()
+    return {"data":[dict(x) for x in rows]}
+
+@router.post("/tasks",status_code=201)
+def create_task(payload: TaskCreate, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db,claims)
+    if claims["role"] not in MANAGER_ROLES: raise HTTPException(403,"Manager permission required")
+    if payload.priority not in {"P0","P1","P2","P3"}: raise HTTPException(422,"Invalid priority")
+    row=db.execute(text("""insert into tasks(society_id,title,description,priority,assigned_to,created_by,starts_at,due_at,estimated_minutes,time_block)
+      values(:sid,:title,:description,:priority,:assigned,:uid,:starts,:due,:minutes,:block)
+      returning id::text,title,priority,status,assigned_to::text,starts_at,due_at,estimated_minutes,time_block"""),
+      {"sid":claims["society_id"],"title":payload.title,"description":payload.description,"priority":payload.priority,
+       "assigned":payload.assigned_to,"uid":claims["sub"],"starts":payload.starts_at,"due":payload.due_at,
+       "minutes":payload.estimated_minutes,"block":payload.time_block}).mappings().one()
+    db.execute(text("""insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary)
+      values(:sid,:uid,'task',cast(:id as uuid),'created',:summary)"""),
+      {"sid":claims["society_id"],"uid":claims["sub"],"id":row["id"],"summary":f"Task created: {payload.title}"})
+    db.commit()
+    return {"data":dict(row)}
+
+@router.patch("/tasks/{task_id}")
+def update_task(task_id: UUID,payload: TaskUpdate,claims: dict=Depends(current_claims),db: Session=Depends(get_db)):
+    scoped(db,claims)
+    if payload.status not in {"open","in_progress","blocked","completed","cancelled"}: raise HTTPException(422,"Invalid task status")
+    row=db.execute(text("""update tasks set status=:status,completed_at=case when :status='completed' then now() else null end,
+      updated_at=now() where id=:id returning id::text,title,status,completed_at"""),
+      {"status":payload.status,"id":task_id}).mappings().first()
+    if not row: raise HTTPException(404,"Task not found")
+    db.commit()
+    return {"data":dict(row)}
+
+@router.get("/activity")
+def activity(claims: dict=Depends(current_claims),db: Session=Depends(get_db)):
+    scoped(db,claims)
+    rows=db.execute(text("""select a.id::text,a.entity_type,a.entity_id::text,a.action,a.summary,a.visibility,a.created_at,
+      u.display_name actor_name from activity_events a left join users u on u.id=a.actor_user_id
+      where a.society_id=:sid order by a.created_at desc limit 30"""),{"sid":claims["society_id"]}).mappings().all()
+    return {"data":[dict(x) for x in rows]}
+
+@router.get("/notifications")
+def notifications(claims: dict=Depends(current_claims),db: Session=Depends(get_db)):
+    scoped(db,claims)
+    rows=db.execute(text("""select id::text,title,body,category,entity_type,entity_id::text,read_at,created_at
+      from notifications where society_id=:sid and recipient_user_id=:uid order by created_at desc limit 50"""),
+      {"sid":claims["society_id"],"uid":claims["sub"]}).mappings().all()
+    return {"data":[dict(x) for x in rows]}
