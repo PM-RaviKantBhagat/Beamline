@@ -19,3 +19,26 @@ Base path: `/api/v1`. OpenAPI is served at `/api/v1/openapi.json`.
 - Financial, import, broadcast and approval mutations require `Idempotency-Key`.
 - Never accept society, role or flat IDs in request bodies as authorization authority.
 - Keep generated OpenAPI synchronized with implementation.
+
+## Phase 2 — Core operations
+
+All endpoints below require the secure `beamline_session` cookie and a verified active membership. Tenant context is applied before each query; PostgreSQL RLS remains authoritative.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/operations/command-center` | Authorized ticket counts, priority queue and planner tasks |
+| GET | `/api/v1/tickets` | Role-scoped ticket list; optional `status_filter` |
+| POST | `/api/v1/tickets` | Create a complaint with priority, category and location |
+| GET | `/api/v1/tickets/{ticket_id}` | Ticket detail and visible event timeline |
+| POST | `/api/v1/tickets/{ticket_id}/transition` | Apply a permitted lifecycle transition |
+| POST | `/api/v1/tickets/{ticket_id}/assign` | Create an assignment and linked work order (manager roles) |
+| GET | `/api/v1/work-orders` | Assigned work orders visible to the current role |
+| POST | `/api/v1/work-orders/{work_order_id}/respond` | Acknowledge, decline, start, block or complete assigned work |
+| GET | `/api/v1/tasks` | Planner tasks visible to the current role |
+| POST | `/api/v1/tasks` | Create a planner task (manager roles) |
+| PATCH | `/api/v1/tasks/{task_id}` | Update an authorized task state |
+| GET | `/api/v1/activity` | Role-scoped activity timeline |
+| GET | `/api/v1/notifications` | Current user's notifications |
+| POST | `/api/v1/notifications/{notification_id}/read` | Mark an owned notification read |
+
+Ticket transitions are validated by the API state machine and recorded in `ticket_events`. Response and resolution deadlines are stored separately. P0 uses a deterministic short response deadline; production SLA calendars, holidays and escalation scheduling remain to be completed before Phase 2 exit.
