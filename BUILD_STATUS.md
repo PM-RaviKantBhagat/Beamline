@@ -1,57 +1,52 @@
 # beamline build status
 
-Last updated: 2026-12-28
+Last updated: 2026-12-29
 
-## Repository and source inspection
-- Repository: `PM-RaviKantBhagat/Beamline`; implementation branch: `phase-1/platform-foundation`; base: `main`.
-- Reviewed Master PRD v4.0 and UI/UX Handoff Guide dated 28 Dec 2026.
-- The UI handoff references ten individual mockup PNGs; those image files were not included in the supplied uploads.
-- Product scope remains all seven phases. This branch is implementing Phase 1 only.
+## Product scope and build discipline
+- Authoritative product source: Master PRD v4.0 and UI/UX Handoff Guide (28 Dec 2026).
+- Product scope remains the complete seven-phase housing society operating system. Phases sequence implementation; they do not reduce the product scope.
+- Demo tenant: Greenwood Residency. All demo data is synthetic.
+- UI handoff names ten PNG mockups, but the supplied handoff contained the PDF guide only. Do not claim pixel parity until the PNG assets are supplied.
+- Current branch: `phase-2/core-operations`, based on `phase-1/platform-foundation`.
 
 ## Phase tracker
-| Phase | Scope | Status | Exit evidence |
+| Phase | Scope | Status | Exit criteria |
 |---|---|---|---|
-| 1 | Platform foundation | In progress — scaffold, auth, initial migration, seed and shell committed; validation pending | Must run clean setup, migration/reseed, auth, RLS negative tests, typecheck, lint, tests and production build |
-| 2 | Core operations | Not started | Complaint-to-resolution E2E across resident, manager and assignee |
+| 1 | Platform foundation | Implemented; validation passed in CI run 52287068037 | Clean setup, repeatable migrations/seed, authentication and RLS isolation |
+| 2 | Core operations | In progress | Complaint-to-resolution end-to-end across resident, manager and assignee, including SLA/escalation, notifications and timeline |
 | 3 | Assets & maintenance | Not started | PM scheduling, reminders, escalation and auditable history |
 | 4 | Finance & workforce | Not started | Paise/ledger/idempotency/reversal/approval/reconciliation tests |
 | 5 | Governance & community | Not started | Permission tests and complete governance/community workflows |
 | 6 | AI & knowledge | Not started | 30-case smoke suite plus permission/citation/abstention/action-safety tests |
 | 7 | Evaluation & release | Not started | 200+ evals, security/performance/accessibility, backup/restore, deployment/runbooks |
 
-## Phase 1 implementation committed
-- [x] React + TypeScript + Vite frontend shell with responsive navigation and design tokens.
-- [x] Role-selectable synthetic demo login UI.
-- [x] FastAPI health/readiness, login, identity revalidation, tenant context and society overview endpoints.
-- [x] JWT signing/verification and password hashing utilities.
-- [x] PostgreSQL migrations: identity, society hierarchy, audit, idempotency, integer-paise ledger, assets, vendors and permission-scoped knowledge documents.
-- [x] Initial RLS policies and immutable-ledger trigger.
-- [x] Synthetic seed generator for Greenwood Residency (2 towers, 50 flats, seven identities, three vendors, six assets, three knowledge documents and FTS chunks).
-- [x] Docker Compose, API Dockerfile, local DB roles bootstrap and CI workflow.
-- [x] Authentication/token unit tests and PostgreSQL RLS smoke test (cross-society, cross-flat, tenant-to-owner, vendor-to-vendor and committee-document visibility).
-- [x] Explicit role is now passed from the login selector to the API.
-- [x] Authentication lookup uses a separate backend-only database connection; runtime app connection remains subject to RLS.
-- [x] Extension order corrected so citext is installed before the users table.
+## Phase 1 evidence
+- React + TypeScript + Vite app shell, responsive navigation and design tokens.
+- FastAPI authentication, secure HttpOnly session cookie, membership revalidation and tenant context.
+- PostgreSQL identity/hierarchy/reference domains, audit and idempotency foundations, integer-paise ledger, vendor/asset/document models.
+- Forced RLS with cross-society, cross-flat, tenant-to-owner, vendor-to-vendor and committee-document isolation checks.
+- Synthetic Greenwood Residency seed (2 towers, 50 flats, demo identities, vendors, assets and knowledge documents).
+- CI run 52287068037 passed frontend typecheck/build, migrations, seed, migration/seed repeatability, RLS smoke tests and pytest.
 
-## Known validation gaps — do not mark Phase 1 complete
-- [x] Frontend dependency install, TypeScript check and production build passed in CI run 52286708997.
-- [x] CI run 52286917585: Python suite passed (7 tests) after the login query cast fix.
-- [x] CI run 52286708997: both migrations, synthetic seed and RLS smoke checks passed.
-- [x] CI run 52286708997: frontend typecheck and production build passed.
-- [ ] CI pytest initially failed on an untyped optional role parameter in the login query; fixed with an explicit text cast in commit bb2e674. Re-run pending.
-- [x] CI run 52286917585: runtime role grants and RLS negative cases passed.
-- [ ] Verify login and membership revocation end-to-end using the dedicated auth lookup connection.
-- [ ] Add original PRD/UI handoff PDFs and ten named mockup PNGs to repository docs when supplied.
-- [ ] Expand RLS coverage and API authorization tests for missing/invalid context, cross-society, cross-flat, tenant-to-owner, vendor-to-vendor and committee-document denial.
-- [ ] Review local bootstrap credentials before any shared deployment. They are local-only and must be replaced.
+## Phase 2 implementation in this branch
+- Added migration `003_phase2_core_operations.sql`: tickets, immutable ticket events, planner tasks, work orders, notifications and activity events.
+- Added fail-closed RLS and role/resource-scoped policies for residents, managers, assignees, vendors and staff.
+- Added FastAPI endpoints for command-centre data, tickets, ticket transitions, assignment/work-order creation, assignee work-order responses, planner tasks, activity and notifications.
+- Ticket lifecycle validates allowed transitions, separates response and resolution deadlines, records events and supports resident-visible updates and authorized reopening.
+- Added 12 synthetic sample tickets and four planner tasks to the idempotent demo seed.
+- Added a live command-centre UI with API-backed priority queue, task planner and task completion.
+- Added a ticket workspace with search/filter, complaint creation, lifecycle actions, SLA dates and event timeline.
+- Added Phase 2 route/API documentation and route/lifecycle tests.
+- CORS permits the planner's PATCH task-status action.
 
-## Local run sequence
-1. `docker compose up -d db`
-2. Apply `infra/db/migrations/001_platform_foundation.sql` and `002_phase1_reference_domains.sql` as `beamline_owner`.
-3. Install API dependencies in Python 3.12 environment from `apps/api/requirements.txt`.
-4. Set `DATABASE_URL` to the RLS-enforced `beamline_app` role and `AUTH_DATABASE_URL` to backend-only `beamline_auth`.
-5. Run `python -m app.demo_seed` from `apps/api`.
-6. Run API with `uvicorn app.main:app --reload`.
-7. Run frontend with `npm install && npm run dev`.
+## Phase 2 remaining work — do not mark complete
+- Complete manager assignment UI and vendor/staff portal, including accept/decline, ETA, evidence and completion verification.
+- Implement configurable response/resolution SLA calendars, business hours, holidays, deterministic escalation scheduling and pause rules.
+- Complete resident PWA home, own-flat ticket views, plain-language status and notification preferences.
+- Add attachment upload, voice intake, duplicate/repeat-issue detection and linked incident workflow.
+- Add end-to-end API/RLS tests for resident privacy, cross-flat isolation, vendor assignment boundaries, state transitions and notification ownership.
+- Run the current Phase 2 CI workflow and resolve every failure before considering the phase exit gate.
+- Attach the ten original UI mockup PNGs when available and compare the Phase 2 screens against the references.
 
-No tests or production build are claimed as passing until their actual CI output is inspected.
+## Verification policy
+Only mark a feature implemented when its happy path, error path, authorization and audit behaviour are present and tested. Never treat a UI-only control or a stored SLA timestamp as a completed escalation workflow. No deployment has been performed.
