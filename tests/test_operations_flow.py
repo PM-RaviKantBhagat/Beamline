@@ -569,3 +569,21 @@ def test_voice_intake_falls_back_to_manual_transcription_when_provider_fails(mon
     assert upload.json()["data"]["transcription_status"] == "failed"
     assert upload.json()["data"].get("transcript") is None
     assert "manually" in upload.json()["meta"]["transcription"].lower()
+
+
+def test_voice_transcription_requires_explicit_resident_consent(monkeypatch):
+    from app import voice_intake
+
+    def should_not_transcribe(*_args, **_kwargs):
+        raise AssertionError("Audio was sent to transcription without resident consent")
+
+    monkeypatch.setattr(voice_intake, "speech_to_text_configured", lambda: True)
+    monkeypatch.setattr(voice_intake, "transcribe_audio", should_not_transcribe)
+    resident = sign_in("owner", "resident")
+    upload = resident.post(f"{API}/voice-intakes", files={
+        "file": ("private-recording.wav", b"RIFFxxxxWAVE" + b"audio payload", "audio/wav")
+    })
+    assert upload.status_code == 201, upload.text
+    assert upload.json()["data"]["transcription_status"] == "pending"
+    assert upload.json()["data"].get("transcript") is None
+    assert "not requested" in upload.json()["meta"]["transcription"].lower()
