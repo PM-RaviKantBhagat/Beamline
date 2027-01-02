@@ -103,6 +103,10 @@ async def create_voice_intake(file: UploadFile = File(...),
     transcription_note = "Automatic transcription is not configured; review or enter the transcript manually."
     if speech_to_text_configured():
         try:
+            # The insert commit ends the previous transaction, so restore tenant context
+            # before the owner-only transcript update.
+            set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                                role=claims["role"], flat_id=claims.get("flat_id"))
             transcript = await transcribe_audio(data, response_row["original_filename"], content_type)
             if transcript:
                 updated = db.execute(text("""
