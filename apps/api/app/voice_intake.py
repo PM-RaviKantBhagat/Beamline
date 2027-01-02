@@ -138,29 +138,60 @@ def convert_voice_intake_to_ticket(intake_id: UUID, payload: VoiceTicketInput,
                                    db: Session = Depends(get_db)):
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
                         role=claims["role"], flat_id=claims.get("flat_id"))
+    # Atomically claim the intake. A stale claim can be recovered after a process crash.
     intake = db.execute(text("""
-      select id::text,transcript,ticket_id::text from voice_intakes
-      where id=:id and submitted_by=:uid
-    """), {"id":intake_id,"uid":claims["sub"]}).mappings().first()
+      update voice_intakes
+      set conversion_started_at=now(),updated_at=now()
+      where id=:id and submitted_by=:uid and ticket_id is null
+        and transcript is not null
+        and (conversion_started_at is null or conversion_started_at < now()-interval '10 minutes')
+      returning id::text,transcript
+    """), {"id": intake_id, "uid": claims["sub"]}).mappings().first()
     if not intake:
-        raise HTTPException(status_code=404, detail="Voice intake not found")
-    if intake["ticket_id"]:
-        raise HTTPException(status_code=409, detail="This voice intake has already created a ticket")
-    if not intake["transcript"]:
-        raise HTTPException(status_code=422, detail="Add or review the transcript before creating a ticket")
+        existing = db.execute(text("""
+          select ticket_id::text,transcript from voice_intakes
+          where id=:id and submitted_by=:uid
+        """), {"id": intake_id, "uid": claims["sub"]}).mappings().first()
+        if not existing:
+            db.rollback()
+            raise HTTPException(status_code=404, detail="Voice intake not found")
+        db.rollback()
+        if existing["ticket_id"]:
+            raise HTTPException(status_code=409, detail="This voice intake has already created a ticket")
+        if not existing["transcript"]:
+            raise HTTPException(status_code=422, detail="Add or review the transcript before creating a ticket")
+        raise HTTPException(status_code=409, detail="This voice intake is already being converted; retry shortly")
+    db.commit()
+
     description = "Voice complaint transcript:\n\n" + intake["transcript"]
-    ticket_payload = TicketCreate(title=payload.title,description=description,
-        category=payload.category,priority=payload.priority,
-        location_scope=payload.location_scope,location_label=payload.location_label,
+    ticket_payload = TicketCreate(title=payload.title, description=description,
+        category=payload.category, priority=payload.priority,
+        location_scope=payload.location_scope, location_label=payload.location_label,
         source_channel="voice")
-    result = create_ticket(ticket_payload, claims, db, None)
+    try:
+        result = create_ticket(ticket_payload, claims, db, None)
+    except Exception:
+        # Release the claim when ticket creation failed, allowing a safe retry.
+        db.rollback()
+        set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                            role=claims["role"], flat_id=claims.get("flat_id"))
+        db.execute(text("""
+          update voice_intakes set conversion_started_at=null,updated_at=now()
+          where id=:id and submitted_by=:uid and ticket_id is null
+        """), {"id": intake_id, "uid": claims["sub"]})
+        db.commit()
+        raise
+
     ticket_id = result["data"]["id"]
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
                         role=claims["role"], flat_id=claims.get("flat_id"))
-    db.execute(text("update voice_intakes set ticket_id=cast(:ticket as uuid),updated_at=now() where id=:id"),
-               {"ticket":ticket_id,"id":intake_id})
+    db.execute(text("""
+      update voice_intakes set ticket_id=cast(:ticket as uuid),
+        conversion_started_at=null,updated_at=now()
+      where id=:id and submitted_by=:uid and ticket_id is null
+    """), {"ticket": ticket_id, "id": intake_id, "uid": claims["sub"]})
     db.commit()
-    return {"data":{"voice_intake_id":str(intake_id),"ticket":result["data"]}}
+    return {"data": {"voice_intake_id": str(intake_id), "ticket": result["data"]}}
 
 
 @router.get("/voice-intakes/{intake_id}/download")
