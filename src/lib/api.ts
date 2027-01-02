@@ -6,7 +6,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
     credentials: "include",
-    headers: { "Content-Type": "application/json", ...init.headers },
+    headers: init.body instanceof FormData\n      ? { ...init.headers }\n      : { "Content-Type": "application/json", ...init.headers },
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.detail || body.error?.message || `Request failed (${response.status})`);
