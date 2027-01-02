@@ -24,3 +24,5 @@
 /* Shared navigation shell around every signed-in page */
 .sidebar{overflow-y:auto}.sidebar-bottom{padding-top:12px}.sidebar-bottom .profile{margin:0 0 6px;padding-top:13px}.nav-item:disabled{opacity:.55;cursor:not-allowed}.main-area{min-width:0}.main-area>.banner{margin:14px 20px 0}
 @media(min-width:768px) and (max-width:1180px){.ops-layout,.command-grid{grid-template-columns:1fr}}
+.modal-fields>*{min-width:0}.modal-fields input,.modal-fields select{width:100%;min-width:0}
+.nav-soon{white-space:nowrap}

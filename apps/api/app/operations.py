@@ -588,7 +588,7 @@ def get_sla_policy(claims: dict = Depends(current_claims), db: Session = Depends
     """), {"sid": claims["society_id"]}).mappings().first()
     if row:
         return {"data": dict(row)}
-    return {"data": {"timezone":"Asia/Kolkata","business_days":[1,2,3,4,5,6],
+    return {"data": {"timezone":"Asia/Kolkata","business_days":[0,1,2,3,4,5],
       "business_start":"09:00:00","business_end":"18:00:00","holidays":[],
       "response_minutes_p0":60,"response_minutes_p1":240,"response_minutes_p2":480,"response_minutes_p3":1440,
       "resolution_minutes_p0":240,"resolution_minutes_p1":720,"resolution_minutes_p2":1440,"resolution_minutes_p3":4320,
