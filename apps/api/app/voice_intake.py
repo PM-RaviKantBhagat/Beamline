@@ -2,7 +2,7 @@ import hashlib
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -62,6 +62,7 @@ def matches_audio_signature(content_type: str, data: bytes) -> bool:
 
 @router.post("/voice-intakes", status_code=201)
 async def create_voice_intake(file: UploadFile = File(...),
+                              consent_to_transcribe: bool = Form(default=False),
                               claims: dict = Depends(current_claims),
                               db: Session = Depends(get_db)):
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
@@ -100,8 +101,10 @@ async def create_voice_intake(file: UploadFile = File(...),
         delete_object("voice", key)
         raise
     response_row = dict(row)
-    transcription_note = "Automatic transcription is not configured; review or enter the transcript manually."
-    if speech_to_text_configured():
+    transcription_note = "Automatic transcription was not requested. Enter or review the transcript manually."
+    if consent_to_transcribe and not speech_to_text_configured():
+        transcription_note = "Automatic transcription is not configured. Enter or review the transcript manually."
+    if consent_to_transcribe and speech_to_text_configured():
         try:
             # The insert commit ends the previous transaction, so restore tenant context
             # before the owner-only transcript update.
