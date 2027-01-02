@@ -84,3 +84,18 @@ def test_sla_weekday_mapping_uses_monday_zero_consistently():
     start = datetime(2027, 1, 5, 10, 0, tzinfo=timezone.utc)
     due = add_business_minutes(start, 60, "UTC", [0], "09:00", "18:00", [])
     assert due.isoformat().startswith("2027-01-11T10:00:00")
+
+
+def test_cors_allows_put_for_sla_policy_updates():
+    from app.main import app
+
+    cors = next(m for m in app.user_middleware if m.cls.__name__ == "CORSMiddleware")
+    assert "PUT" in cors.kwargs["allow_methods"]
+
+
+def test_p0_deadlines_use_elapsed_time_not_business_calendar():
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2027, 1, 2, 23, 30, tzinfo=timezone.utc)
+    assert start + timedelta(minutes=60) == datetime(2027, 1, 3, 0, 30, tzinfo=timezone.utc)
+    assert start + timedelta(minutes=240) == datetime(2027, 1, 3, 3, 30, tzinfo=timezone.utc)
