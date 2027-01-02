@@ -210,13 +210,48 @@ def transition_ticket(ticket_id: UUID, payload: TransitionInput, claims: dict = 
     db.commit()
     return {"data":dict(updated)}
 
+@router.get("/operations/assignees")
+def list_assignees(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    if claims["role"] not in MANAGER_ROLES:
+        raise HTTPException(403, "Manager permission required")
+    staff = db.execute(text("""
+      select distinct u.id::text id, u.display_name name, m.role, 'staff'::text kind
+      from memberships m join users u on u.id=m.user_id
+      where m.society_id=:sid and m.status='active' and u.status='active'
+        and m.role in ('direct_staff','security_head')
+      order by u.display_name
+    """), {"sid": claims["society_id"]}).mappings().all()
+    vendors = db.execute(text("""
+      select id::text id, name, category, 'vendor'::text kind
+      from vendors where society_id=:sid and status='active'
+      order by name
+    """), {"sid": claims["society_id"]}).mappings().all()
+    return {"data": {"staff": [dict(x) for x in staff], "vendors": [dict(x) for x in vendors]}}
+
+
 @router.post("/tickets/{ticket_id}/assign", status_code=201)
 def assign_ticket(ticket_id: UUID, payload: AssignInput, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
     scoped(db, claims)
     if claims["role"] not in MANAGER_ROLES: raise HTTPException(403,"Manager permission required")
     ticket = db.execute(text("select id,ticket_number,status from tickets where id=:id"),{"id":ticket_id}).mappings().first()
     if not ticket: raise HTTPException(404,"Ticket not found")
-    if not payload.assignee_user_id and not payload.vendor_id: raise HTTPException(422,"Select a staff member or vendor")
+    if bool(payload.assignee_user_id) == bool(payload.vendor_id):
+        raise HTTPException(422, "Select exactly one staff member or vendor")
+    if payload.assignee_user_id:
+        eligible = db.execute(text("""
+          select 1 from memberships m join users u on u.id=m.user_id
+          where m.society_id=:sid and m.user_id=:uid and m.status='active' and u.status='active'
+            and m.role in ('direct_staff','security_head')
+        """), {"sid": claims["society_id"], "uid": payload.assignee_user_id}).first()
+        if not eligible:
+            raise HTTPException(422, "Selected staff member is not active in this society")
+    if payload.vendor_id:
+        eligible = db.execute(text("""
+          select 1 from vendors where id=:vid and society_id=:sid and status='active'
+        """), {"sid": claims["society_id"], "vid": payload.vendor_id}).first()
+        if not eligible:
+            raise HTTPException(422, "Selected vendor is not active in this society")
     updated = db.execute(text("""update tickets set assignee_user_id=:assignee,vendor_id=:vendor,status='assigned',
       expected_completion_at=:due,updated_at=now() where id=:id returning id::text,ticket_number,status"""),
       {"assignee":payload.assignee_user_id,"vendor":payload.vendor_id,"due":payload.due_at,"id":ticket_id}).mappings().one()
