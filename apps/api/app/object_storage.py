@@ -42,6 +42,7 @@ def _s3_client():
 
 
 def store_object(namespace: str, key: str, data: bytes, content_type: str) -> None:
+    _object_key(namespace, key)  # Validate identifiers for both local paths and object keys.
     backend = os.getenv("BEAMLINE_STORAGE_BACKEND", "local").lower()
     if backend == "local":
         target = ROOT / namespace / key
@@ -65,6 +66,7 @@ def store_object(namespace: str, key: str, data: bytes, content_type: str) -> No
 
 
 def load_object(namespace: str, key: str) -> bytes | None:
+    _object_key(namespace, key)
     backend = os.getenv("BEAMLINE_STORAGE_BACKEND", "local").lower()
     if backend == "local":
         target = ROOT / namespace / key
@@ -90,6 +92,7 @@ def load_object(namespace: str, key: str) -> bytes | None:
 
 
 def delete_object(namespace: str, key: str) -> None:
+    _object_key(namespace, key)
     backend = os.getenv("BEAMLINE_STORAGE_BACKEND", "local").lower()
     if backend == "local":
         target = ROOT / namespace / key
