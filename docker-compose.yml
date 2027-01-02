@@ -41,10 +41,26 @@ services:
       SEED_DATABASE_URL: postgresql+psycopg://beamline_owner:local-owner-password@db:5432/beamline
       JWT_SECRET: local-only-change-this-secret-before-deployment-000000
       CORS_ORIGINS: http://localhost:5173
+      BEAMLINE_STORAGE_BACKEND: ${BEAMLINE_STORAGE_BACKEND:-local}
+      BEAMLINE_ATTACHMENT_DIR: /data/beamline/attachments
+      BEAMLINE_S3_BUCKET: ${BEAMLINE_S3_BUCKET:-}
+      BEAMLINE_S3_PREFIX: ${BEAMLINE_S3_PREFIX:-beamline}
+      BEAMLINE_S3_ENDPOINT_URL: ${BEAMLINE_S3_ENDPOINT_URL:-}
+      BEAMLINE_S3_REGION: ${BEAMLINE_S3_REGION:-ap-south-1}
+      BEAMLINE_S3_SERVER_SIDE_ENCRYPTION: ${BEAMLINE_S3_SERVER_SIDE_ENCRYPTION:-AES256}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      CLAMAV_HOST: ${CLAMAV_HOST:-}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+      CLAMAV_TIMEOUT_SECONDS: ${CLAMAV_TIMEOUT_SECONDS:-20}
+      BEAMLINE_REQUIRE_MALWARE_SCAN: ${BEAMLINE_REQUIRE_MALWARE_SCAN:-false}
+    volumes:
+      - beamline_attachments:/data/beamline/attachments
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
 volumes:
+  beamline_attachments:
   beamline_pgdata:
