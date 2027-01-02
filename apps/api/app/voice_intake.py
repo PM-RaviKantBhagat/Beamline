@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from .db import get_db, set_request_context
 from .main import current_claims
 from .object_storage import delete_object, load_object, store_object
+from .malware import MalwareDetected, MalwareScannerUnavailable, scan_upload
 from .operations import TicketCreate, create_ticket
 
 router = APIRouter(prefix="/api/v1", tags=["voice-intake"])
@@ -82,6 +83,12 @@ async def create_voice_intake(file: UploadFile = File(...),
         raise HTTPException(status_code=413, detail="Audio recording exceeds 25 MB")
     if not matches_audio_signature(content_type, data):
         raise HTTPException(status_code=415, detail="The file contents do not match a supported audio format")
+    try:
+        scan_upload(data)
+    except MalwareDetected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except MalwareScannerUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     key = uuid4().hex
     store_object("voice", key, data, content_type)
     try:
