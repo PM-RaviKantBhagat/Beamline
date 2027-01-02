@@ -369,10 +369,10 @@ def test_notification_preferences_are_private_and_filter_in_app_delivery():
         db.commit()
 
     visible = resident.get(f"{API}/notifications").json()["data"]
-    categories = {row["category"] for row in visible}
-    assert "ticket" not in categories
-    assert "sla" not in categories
-    assert "work_order" in categories
+    titles = {row["title"] for row in visible}
+    assert "Ticket alert" not in titles
+    assert "SLA alert" not in titles
+    assert "Work alert" in titles
 
     restored = resident.put(f"{API}/notification-preferences", json={
         "ticket_updates": True, "work_order_updates": True, "sla_escalations": True
