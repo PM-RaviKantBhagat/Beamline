@@ -8,6 +8,7 @@ Base path: `/api/v1`. OpenAPI is served at `/api/v1/openapi.json`.
 | GET | `/health` | Liveness |
 | GET | `/ready` | Database readiness |
 | POST | `/api/v1/auth/login` | Authenticate with email, password and selected role |
+| POST | `/api/v1/auth/logout` | Revoke the current session server-side and clear the cookie |
 | GET | `/api/v1/auth/me` | Revalidate current identity and membership |
 | GET | `/api/v1/context` | Return verified tenant context |
 | GET | `/api/v1/society/overview` | Return RLS-scoped society hierarchy counts |
@@ -34,6 +35,7 @@ All endpoints below require the secure `beamline_session` cookie and a verified 
 | POST | `/api/v1/tickets/{ticket_id}/assign` | Create an assignment and linked work order (manager roles) |
 | GET | `/api/v1/work-orders` | Assigned work orders visible to the current role |
 | POST | `/api/v1/work-orders/{work_order_id}/respond` | Acknowledge, decline, start, block or complete assigned work |
+| POST | `/api/v1/work-orders/{work_order_id}/verify` | Verify completed work and close the ticket (manager roles) |
 | GET | `/api/v1/tasks` | Planner tasks visible to the current role |
 | POST | `/api/v1/tasks` | Create a planner task (manager roles) |
 | PATCH | `/api/v1/tasks/{task_id}` | Update an authorized task state |

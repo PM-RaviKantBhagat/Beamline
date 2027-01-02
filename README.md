@@ -30,6 +30,8 @@ docker compose up -d db
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/bootstrap/001_roles.sql
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/001_platform_foundation.sql
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/002_phase1_reference_domains.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/003_phase2_core_operations.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/004_session_revocation.sql
 ```
 
 ### 3. Start the API and seed demo data
