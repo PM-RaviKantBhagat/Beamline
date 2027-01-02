@@ -144,6 +144,7 @@ def test_speech_to_text_normalizes_only_provider_supported_file_extensions():
 
     assert provider_filename("recording", "audio/wav") == "recording.wav"
     assert provider_filename("complaint.wav", "audio/wav") == "complaint.wav"
-    assert provider_filename("voice.aac", "audio/aac") == "voice.aac"
+    with pytest.raises(SpeechToTextUnavailable, match="not supported"):
+        provider_filename("voice.aac", "audio/aac")
     with pytest.raises(SpeechToTextUnavailable, match="not supported"):
         provider_filename("voice-recording", "audio/aac")
