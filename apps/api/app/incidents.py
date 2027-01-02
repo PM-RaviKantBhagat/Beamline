@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .db import get_db, set_request_context
+from .audit import write_audit
 from .main import current_claims
 
 router = APIRouter(prefix="/api/v1", tags=["incidents"])
@@ -139,6 +140,8 @@ def create_incident(payload: IncidentCreate, claims: dict = Depends(current_clai
                  jsonb_build_object('incident_id',:incident))
         """), {"sid":claims["society_id"],"ticket":ticket["id"],"uid":claims["sub"],
                "incident":incident["id"],"message":"Linked to incident: "+payload.title})
+    write_audit(db, claims, action="incident.create", entity_type="incident", entity_id=incident["id"],
+                after={"status": incident["status"], "ticket_count": len(tickets)})
     db.commit()
     return {"data":{**dict(incident),"ticket_count":len(tickets),
                     "ticket_numbers":[row["ticket_number"] for row in tickets]}}
@@ -166,6 +169,9 @@ def update_incident(incident_id: UUID, payload: IncidentUpdate,
       returning id::text,title,category,status,summary,updated_at,closed_at
     """), {"status":payload.status,"summary":payload.summary,"id":incident_id,
            "sid":claims["society_id"]}).mappings().first()
+    write_audit(db, claims, action="incident.update", entity_type="incident", entity_id=incident_id,
+                before={"status": current["status"]},
+                after={"status": payload.status, "summary_changed": payload.summary is not None})
     if current["status"] != payload.status:
         db.execute(text("""
           insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,message,visibility,metadata)
