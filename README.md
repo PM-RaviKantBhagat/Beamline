@@ -35,6 +35,9 @@ docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/005_session_revocation_and_assignee_notifications.sql
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/005_sla_weekday_normalization.sql
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/006_resident_sla_policy_read.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/007_ticket_attachments.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/008_voice_intake.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/009_voice_intake_owner_updates.sql
 ```
 
 ### 3. Start the API and seed demo data
