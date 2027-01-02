@@ -38,6 +38,13 @@ Automated backups, restore drills, monitoring, alerting, incident runbooks and d
 - Configure `CLAMAV_HOST` and optional port/timeout for a ClamAV daemon. Uploads are scanned before storage. When `APP_ENV=production`, missing or unavailable scanning fails closed (HTTP 503) by default; an explicit `BEAMLINE_REQUIRE_MALWARE_SCAN` override may change this and should be treated as a security exception. A detected threat is rejected (HTTP 422). Local development can run without a scanner.
 - Configure a real scanner endpoint and private bucket before enabling shared production uploads. The repository does not provision those external services or supply their credentials.
 
+### Evidence and voice recording retention
+- Set `BEAMLINE_ATTACHMENT_RETENTION_DAYS` and/or `BEAMLINE_VOICE_RETENTION_DAYS` to whole-day values from 1 to 36500. Blank means no automatic expiry; the platform does not assume a legal retention duration for a society.
+- Deadlines apply to new uploads from the time the policy is configured. Existing rows with a NULL `retention_until` are not retroactively expired.
+- The `retention-worker` Compose service checks due records at the configured interval (default 24 hours). It deletes private binary content, records `content_deleted_at` and appends a `file_retention_events` row, while preserving the metadata row and ticket/voice linkage.
+- Downloads for content removed by the retention worker return HTTP 410. A storage deletion failure leaves metadata unchanged and is retried on a later cycle.
+- The retention worker uses the same local or S3 storage settings as the API. Its health heartbeat is local to the container; external alert delivery and remediation still require deployment monitoring/orchestration.
+
 ### Resident offline behaviour
 - The service worker caches the public app shell and static assets only. It deliberately bypasses API calls, uploads and downloads so private society data is not put in the browser cache.
 - Offline mode caches only the public shell and static assets; API data, uploads and downloads are never cached. An offline-only session can restore the complaint workspace using a tab-scoped session context, but it cannot authorize server requests.
