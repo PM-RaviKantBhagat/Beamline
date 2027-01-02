@@ -86,3 +86,53 @@ def test_private_object_storage_s3_backend_uses_private_server_side_encrypted_ob
         assert captured["delete"]["Bucket"] == "beamline-private-test"
     finally:
         object_storage._s3_client.cache_clear()
+
+
+def test_malware_scanner_is_optional_in_development_but_required_in_production(monkeypatch):
+    from app.malware import MalwareScannerUnavailable, scan_upload
+    import pytest
+
+    monkeypatch.delenv("CLAMAV_HOST", raising=False)
+    monkeypatch.delenv("BEAMLINE_REQUIRE_MALWARE_SCAN", raising=False)
+    monkeypatch.setenv("APP_ENV", "development")
+    assert scan_upload(b"local test file") == "not_scanned"
+
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(MalwareScannerUnavailable, match="required"):
+        scan_upload(b"production upload")
+
+
+def test_malware_scanner_accepts_clean_and_rejects_infected_results(monkeypatch):
+    import pytest
+    from app import malware
+
+    class FakeClamAV:
+        def __init__(self, response):
+            self.response = response
+            self.sent = bytearray()
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def settimeout(self, _timeout):
+            pass
+        def sendall(self, chunk):
+            self.sent.extend(chunk)
+        def recv(self, _size):
+            return self.response
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("BEAMLINE_REQUIRE_MALWARE_SCAN", "true")
+    monkeypatch.setenv("CLAMAV_HOST", "clamav.test")
+    monkeypatch.setenv("CLAMAV_PORT", "3310")
+
+    clean_client = FakeClamAV(b"stream: OK\\0")
+    monkeypatch.setattr(malware.socket, "create_connection", lambda *_a, **_k: clean_client)
+    assert malware.scan_upload(b"safe content") == "clean"
+    assert clean_client.sent.startswith(b"zINSTREAM\\0")
+    assert clean_client.sent.endswith(b"\\0\\0\\0\\0")
+
+    infected_client = FakeClamAV(b"stream: Eicar-Test-Signature FOUND\\0")
+    monkeypatch.setattr(malware.socket, "create_connection", lambda *_a, **_k: infected_client)
+    with pytest.raises(malware.MalwareDetected):
+        malware.scan_upload(b"infected content")
