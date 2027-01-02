@@ -480,5 +480,13 @@ def test_ticket_creation_idempotency_replays_same_ticket_and_rejects_payload_cha
     assert conflict.status_code == 409
     assert audit_actions(first.json()["data"]["id"]) == ["ticket.create"]
 
+    other_claims = decode_access_token(sign_in("tenant", "tenant").cookies["beamline_session"])
+    with SessionLocal() as db:
+        set_request_context(db, user_id=other_claims["sub"], society_id=other_claims["society_id"],
+                            role="tenant", flat_id=other_claims.get("flat_id"))
+        assert db.execute(text("""
+          select count(*) from idempotency_keys where idempotency_key=:key
+        """), {"key": "resident-ticket-submit-2027-0001"}).scalar_one() == 0
+
     invalid = resident.post(f"{API}/tickets", json=body, headers={"Idempotency-Key": "bad key"})
     assert invalid.status_code == 422
