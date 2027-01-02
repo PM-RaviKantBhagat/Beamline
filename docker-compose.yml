@@ -17,10 +17,19 @@ services:
   sla-worker:
     build: ./apps/api
     command: ["python", "-m", "app.sla_worker"]
+    init: true
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+psycopg://beamline_app:local-app-password@db:5432/beamline
       AUTH_DATABASE_URL: postgresql+psycopg://beamline_auth:local-auth-password@db:5432/beamline
       SLA_WORKER_INTERVAL_SECONDS: 60
+      SLA_WORKER_HEARTBEAT_FILE: /tmp/beamline-sla-worker.json
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,os,sys,time; p='/tmp/beamline-sla-worker.json'; d=json.load(open(p)); sys.exit(0 if d.get('status')=='healthy' and time.time()-d.get('updated_at',0)<180 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     depends_on:
       db:
         condition: service_healthy
