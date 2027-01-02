@@ -390,3 +390,26 @@ def test_notification_preferences_are_private_and_filter_in_app_delivery():
     visible = resident.get(f"{API}/notifications").json()["data"]
     assert any(n["title"] == "Ticket alert restored" for n in visible)
     assert audit_actions(resident_claims["sub"]).count("notification_preferences.update") >= 2
+
+
+def test_sla_worker_heartbeat_exposes_healthy_and_degraded_cycles(tmp_path, monkeypatch):
+    import json
+    from app import sla_worker
+
+    heartbeat = tmp_path / "worker" / "heartbeat.json"
+    monkeypatch.setattr(sla_worker, "HEARTBEAT_FILE", heartbeat)
+
+    sla_worker.write_worker_heartbeat({
+        "societies": 2, "checked_tickets": 8, "new_escalations": 1, "failed_societies": 0
+    })
+    healthy = json.loads(heartbeat.read_text(encoding="utf-8"))
+    assert healthy["status"] == "healthy"
+    assert healthy["societies"] == 2
+    assert healthy["updated_at"] > 0
+
+    sla_worker.write_worker_heartbeat({
+        "societies": 1, "checked_tickets": 3, "new_escalations": 0, "failed_societies": 1
+    })
+    degraded = json.loads(heartbeat.read_text(encoding="utf-8"))
+    assert degraded["status"] == "degraded"
+    assert degraded["failed_societies"] == 1
