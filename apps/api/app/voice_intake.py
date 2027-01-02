@@ -89,13 +89,16 @@ async def create_voice_intake(file: UploadFile = File(...),
     try:
         row = db.execute(text("""
           insert into voice_intakes(society_id,submitted_by,storage_key,original_filename,
-                                    content_type,byte_size,sha256_hex)
-          values(:sid,:uid,:key,:filename,:type,:size,:digest)
-          returning id::text,original_filename,content_type,byte_size,transcription_status,created_at
+                                    content_type,byte_size,sha256_hex,transcription_consent_at)
+          values(:sid,:uid,:key,:filename,:type,:size,:digest,
+                 case when :consent then now() else null::timestamptz end)
+          returning id::text,original_filename,content_type,byte_size,transcription_status,
+                    transcription_consent_at,created_at
         """), {"sid":claims["society_id"],"uid":claims["sub"],"key":key,
                "filename":safe_audio_name(file.filename or "voice-complaint"),
                "type":content_type,"size":len(data),
-               "digest":hashlib.sha256(data).hexdigest()}).mappings().one()
+               "digest":hashlib.sha256(data).hexdigest(),
+               "consent":consent_to_transcribe}).mappings().one()
         db.commit()
     except Exception:
         db.rollback()
