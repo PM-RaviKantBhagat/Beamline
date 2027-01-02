@@ -41,11 +41,11 @@ Last updated: 2027-01-02
 - Added assignee notifications, explicit work-order transition validation and work-order visibility in ticket detail.
 - Added resident home with request summaries and visible ticket updates, plus personal notification centre and mark-read action.
 - Added configurable society SLA policies (timezone, business days/hours, holidays, per-priority response/resolution targets and escalation grace period), business-calendar deadline calculation at ticket creation, and idempotent overdue escalation evaluation with manager notifications.
-- Added SLA settings UI and manual evaluator action. Automatic scheduled invocation of the evaluator is not yet wired.
+- Added SLA settings UI and manual evaluator action. Added a dedicated Compose SLA worker that periodically evaluates active societies and creates idempotent escalations and manager notifications using RLS-scoped runtime sessions.
 - CORS permits the planner's PATCH task-status action.
 
 ## Phase 2 remaining work — do not mark complete
-- Add a production scheduler/worker to invoke SLA evaluation automatically; current evaluator is manager-triggered.
+- Validate worker operations under production service supervision, including alerting, graceful shutdown and multi-tenant failure recovery.
 - Add attachment upload/storage, voice intake, duplicate/repeat-issue detection and linked incident workflow.
 - Complete resident PWA/offline behaviour, resident notification preferences and full own-flat/common-area ticket intake.
 - Add end-to-end API/RLS tests for resident privacy, cross-flat isolation, vendor assignment boundaries, state transitions and notification ownership.
