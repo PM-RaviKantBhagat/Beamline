@@ -26,7 +26,7 @@ const pages: Page[] = [
   { label: "Command centre", path: "/manager", icon: LayoutDashboard, roles: [...committee,"treasurer"], render: role => <CommandCenter role={role}/> },
   { label: "Resident home", path: "/home", icon: Building2, roles: ["owner","tenant"], render: role => <ResidentHome role={role}/> },
   { label: "My work", path: "/my-work", icon: ClipboardList, roles: ["vendor","direct_staff","security_head"], render: role => <MyWorkPage role={role}/> },
-  { label: "Tickets", path: "/tickets", icon: FileText, roles: everyone, render: role => <OperationsPage role={role}/> },
+  { label: "Tickets", path: "/tickets", icon: FileText, roles: everyone, render: role => <OperationsPage role={role} userId={session.user.user_id}/> },
   { label: "Notifications", path: "/notifications", icon: Bell, roles: everyone, render: () => <NotificationCenter/> },
   { label: "SLA settings", path: "/sla", icon: Clock3, roles: committee, render: () => <SlaSettings/> },
 ];
