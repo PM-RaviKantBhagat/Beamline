@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
+export const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
 export type UserContext = { user_id: string; society_id: string; society_name: string; role: string; flat_id: string | null };
 export type Session = { user: UserContext };
 
