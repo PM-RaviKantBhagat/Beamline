@@ -52,3 +52,37 @@ def test_private_object_storage_rejects_path_traversal():
         load_object("../secrets", "a" * 32)
     with pytest.raises(ValueError, match="Invalid storage key"):
         load_object("tickets", "../secrets")
+
+
+def test_private_object_storage_s3_backend_uses_private_server_side_encrypted_objects(monkeypatch):
+    import io
+    import sys
+    from types import SimpleNamespace
+    from app import object_storage
+
+    captured = {}
+    class FakeClient:
+        def put_object(self, **kwargs):
+            captured["put"] = kwargs
+        def get_object(self, **kwargs):
+            captured["get"] = kwargs
+            return {"Body": io.BytesIO(b"shared evidence")}
+        def delete_object(self, **kwargs):
+            captured["delete"] = kwargs
+
+    fake_client = FakeClient()
+    monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(client=lambda *args, **kwargs: fake_client))
+    monkeypatch.setenv("BEAMLINE_STORAGE_BACKEND", "s3")
+    monkeypatch.setenv("BEAMLINE_S3_BUCKET", "beamline-private-test")
+    monkeypatch.setenv("BEAMLINE_S3_PREFIX", "private")
+    object_storage._s3_client.cache_clear()
+    try:
+        object_storage.store_object("tickets", "b" * 32, b"shared evidence", "text/plain")
+        assert captured["put"]["Key"] == "private/tickets/" + "b" * 32
+        assert captured["put"]["ServerSideEncryption"] == "AES256"
+        assert captured["put"]["CacheControl"] == "private, no-store"
+        assert object_storage.load_object("tickets", "b" * 32) == b"shared evidence"
+        object_storage.delete_object("tickets", "b" * 32)
+        assert captured["delete"]["Bucket"] == "beamline-private-test"
+    finally:
+        object_storage._s3_client.cache_clear()
