@@ -57,7 +57,7 @@ npm run dev
 
 Frontend: `http://localhost:5173`; API health: `http://localhost:8000/health`; OpenAPI: `http://localhost:8000/api/v1/openapi.json`.
 
-## Database security roles
+### Automatic SLA worker\nThe `sla-worker` Compose service evaluates overdue tickets independently of the API every 60 seconds by default. Start it with `docker compose up -d sla-worker`. Configure `SLA_WORKER_INTERVAL_SECONDS` to change the polling interval (minimum 15 seconds). The worker discovers active societies using the backend-only seed connection, then performs ticket reads and escalation writes through the RLS-enforced `beamline_app` connection with society-scoped manager context. The manual `POST /api/v1/operations/sla/evaluate` endpoint remains available.\n\n## Database security roles
 - `beamline_app`: runtime role; does not bypass RLS and is not a table owner.
 - `beamline_auth`: backend-only identity lookup role, restricted to the identity tables required for login and membership revalidation. Never expose its connection string to the browser.
 - `beamline_owner`: local migration/seed owner. Never use the local bootstrap password outside an isolated development environment.
