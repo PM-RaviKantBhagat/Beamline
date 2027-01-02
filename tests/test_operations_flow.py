@@ -591,3 +591,46 @@ def test_voice_transcription_requires_explicit_resident_consent(monkeypatch):
     assert upload.json()["data"].get("transcript") is None
     assert upload.json()["data"]["transcription_consent_at"] is None
     assert "not requested" in upload.json()["meta"]["transcription"].lower()
+
+
+def test_vendors_only_see_and_update_their_own_assigned_work():
+    manager = sign_in("manager", "manager")
+    vendors = manager.get(f"{API}/operations/assignees").json()["data"]["vendors"]
+    assert len(vendors) >= 2
+    vendor_one = sign_in("vendor", "vendor")
+    vendor_two = sign_in("vendor", "vendor2")
+
+    ticket_one = create_ticket(sign_in("owner", "resident"))
+    ticket_two = create_ticket(sign_in("owner", "resident"))
+    assigned_one = manager.post(f"{API}/tickets/{ticket_one}/assign", json={
+        "vendor_id": vendors[0]["id"], "instructions": "Inspect and repair the kitchen leak."
+    })
+    assigned_two = manager.post(f"{API}/tickets/{ticket_two}/assign", json={
+        "vendor_id": vendors[1]["id"], "instructions": "Inspect the lift motor and report findings."
+    })
+    assert assigned_one.status_code == 201, assigned_one.text
+    assert assigned_two.status_code == 201, assigned_two.text
+    work_one = assigned_one.json()["data"]["work_order"]["id"]
+    work_two = assigned_two.json()["data"]["work_order"]["id"]
+
+    one_work = vendor_one.get(f"{API}/work-orders").json()["data"]
+    two_work = vendor_two.get(f"{API}/work-orders").json()["data"]
+    assert work_one in {w["id"] for w in one_work}
+    assert work_two not in {w["id"] for w in one_work}
+    assert work_two in {w["id"] for w in two_work}
+    assert work_one not in {w["id"] for w in two_work}
+
+    assert vendor_one.get(f"{API}/tickets/{ticket_one}").status_code == 200
+    assert vendor_one.get(f"{API}/tickets/{ticket_two}").status_code == 404
+    assert vendor_two.get(f"{API}/tickets/{ticket_two}").status_code == 200
+    assert vendor_two.get(f"{API}/tickets/{ticket_one}").status_code == 404
+
+    assert vendor_one.post(f"{API}/work-orders/{work_two}/respond", json={
+        "action": "acknowledge"
+    }).status_code == 403
+    assert vendor_two.post(f"{API}/work-orders/{work_one}/respond", json={
+        "action": "acknowledge"
+    }).status_code == 403
+    assert vendor_one.post(f"{API}/work-orders/{work_one}/respond", json={
+        "action": "acknowledge"
+    }).status_code == 200
