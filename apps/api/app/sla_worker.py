@@ -1,6 +1,10 @@
 """Periodic, tenant-scoped SLA escalation worker."""
+import json
 import logging
+import os
 import signal
+import time
+from pathlib import Path
 from threading import Event
 from sqlalchemy import text
 from .auth_db import AuthSessionLocal
@@ -10,6 +14,20 @@ from .db import SessionLocal, set_request_context
 logging.basicConfig(level="INFO")
 logger = logging.getLogger("beamline.sla_worker")
 interval_seconds = max(15, settings.sla_worker_interval_seconds)
+HEARTBEAT_FILE = Path(os.getenv("SLA_WORKER_HEARTBEAT_FILE", "/tmp/beamline-sla-worker.json"))
+
+
+def write_worker_heartbeat(stats: dict) -> None:
+    """Publish a local health signal for the container supervisor."""
+    payload = {
+        "status": "degraded" if stats.get("failed_societies", 0) else "healthy",
+        "updated_at": time.time(),
+        **stats,
+    }
+    HEARTBEAT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = HEARTBEAT_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload), encoding="utf-8")
+    os.replace(temporary, HEARTBEAT_FILE)
 
 
 def evaluate_society(society_id: str, manager_user_id: str) -> dict:
@@ -66,7 +84,7 @@ def evaluate_society(society_id: str, manager_user_id: str) -> dict:
 
 
 def run_cycle() -> dict:
-    totals = {"societies": 0, "checked_tickets": 0, "new_escalations": 0}
+    totals = {"societies": 0, "checked_tickets": 0, "new_escalations": 0, "failed_societies": 0}
     # Read-only identity role: it can list societies and memberships but cannot write or read tickets.
     with AuthSessionLocal() as db:
         tenants = db.execute(text("""
@@ -84,6 +102,7 @@ def run_cycle() -> dict:
             totals["checked_tickets"] += result["checked_tickets"]
             totals["new_escalations"] += result["new_escalations"]
         except Exception:
+            totals["failed_societies"] += 1
             logger.exception("SLA evaluation failed for society %s", tenant["society_id"])
     return totals
 
@@ -100,8 +119,11 @@ def main() -> None:
     logger.info("SLA worker starting; interval=%s seconds", interval_seconds)
     while not stop_requested.is_set():
         try:
-            logger.info("SLA cycle: %s", run_cycle())
-        except Exception:
+            stats = run_cycle()
+            write_worker_heartbeat(stats)
+            logger.info("SLA cycle: %s", stats)
+        except Exception as exc:
+            write_worker_heartbeat({"failed_societies": 1, "error": type(exc).__name__})
             logger.exception("SLA cycle failed")
         # Event.wait is interruptible, unlike time.sleep, so container shutdown
         # does not have to wait for the full polling interval.
