@@ -32,5 +32,13 @@
 - Retrieved content and uploads are untrusted; prompt-injection defenses are required.
 - LLMs cannot authorize themselves or autonomously execute consequential actions.
 
+## Phase 2 upload controls
+- Ticket evidence and voice recordings use a storage adapter with local-volume and S3-compatible backends. Configure a private bucket, block public access, keep credentials server-side and set a retention/lifecycle policy before using S3 in production.
+- Upload MIME declarations are checked against file signatures. When a ClamAV endpoint is configured, uploads are streamed through INSTREAM before persistence. In production (`APP_ENV=production`) scanner absence or failure rejects new uploads by default; explicit overrides must be reviewed.
+- Downloads use private no-store cache headers and `X-Content-Type-Options: nosniff`. API routes are excluded from service-worker caching.
+
 ## Current gaps
-Phase 1 is not production-ready. Complete secure cookie/session lifecycle, rate limiting, CSRF strategy, upload scanning, dependency/secret scanning, security review and all domain-specific RLS tests before release. Rotate all local bootstrap passwords for any shared environment.
+- Provider infrastructure is not provisioned by this repository: production S3 bucket/credentials, ClamAV daemon, external alerting and orchestration-level remediation must be configured and tested.
+- Automatic speech-to-text remains unintegrated; voice transcripts require manual review/entry.
+- PWA offline write queues are not implemented; offline use is limited to the public shell/static assets and an offline-state banner.
+- Continue security review, dependency/secret scanning, rate limiting and CSRF review, storage lifecycle/restore drills, and comprehensive domain RLS tests before release. Rotate all local bootstrap passwords for any shared environment.
