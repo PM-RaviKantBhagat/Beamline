@@ -1,0 +1,114 @@
+import hashlib
+import os
+import re
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from .db import get_db, set_request_context
+from .main import current_claims
+
+router = APIRouter(prefix="/api/v1", tags=["ticket-attachments"])
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+ALLOWED_CONTENT_TYPES = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "application/pdf": ".pdf",
+    "text/plain": ".txt",
+}
+STORAGE_ROOT = Path(os.getenv("BEAMLINE_ATTACHMENT_DIR", "/data/beamline/attachments")).resolve()
+
+
+def safe_filename(value: str) -> str:
+    name = Path(value or "attachment").name
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", name).strip("._")
+    return (name or "attachment")[:180]
+
+
+def attachment_path(storage_key: str) -> Path:
+    # Keys are generated UUIDs, never client-supplied filesystem paths.
+    if not re.fullmatch(r"[0-9a-f]{32}", storage_key):
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    return (STORAGE_ROOT / storage_key).resolve()
+
+
+@router.post("/tickets/{ticket_id}/attachments", status_code=201)
+async def upload_ticket_attachment(
+    ticket_id: UUID,
+    file: UploadFile = File(...),
+    claims: dict = Depends(current_claims),
+    db: Session = Depends(get_db),
+):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
+    ticket = db.execute(text("select id from tickets where id=:ticket_id"),
+                        {"ticket_id": ticket_id}).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    content_type = (file.content_type or "").split(";")[0].lower()
+    if content_type not in ALLOWED_CONTENT_TYPES:
+        raise HTTPException(status_code=415, detail="Only JPEG, PNG, WebP, PDF and plain-text evidence is allowed")
+    data = await file.read(MAX_ATTACHMENT_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=422, detail="The attachment is empty")
+    if len(data) > MAX_ATTACHMENT_BYTES:
+        raise HTTPException(status_code=413, detail="Attachment exceeds the 10 MB limit")
+    storage_key = uuid4().hex
+    target = attachment_path(storage_key)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    filename = safe_filename(file.filename or "attachment")
+    digest = hashlib.sha256(data).hexdigest()
+    try:
+        row = db.execute(text("""
+          insert into ticket_attachments
+            (society_id,ticket_id,uploaded_by,original_filename,content_type,byte_size,sha256_hex,storage_key)
+          values (:sid,:ticket_id,:uid,:filename,:content_type,:byte_size,:digest,:storage_key)
+          returning id::text,original_filename,content_type,byte_size,sha256_hex,created_at
+        """), {"sid": claims["society_id"], "ticket_id": ticket_id, "uid": claims["sub"],
+               "filename": filename, "content_type": content_type, "byte_size": len(data),
+               "digest": digest, "storage_key": storage_key}).mappings().one()
+        db.commit()
+    except Exception:
+        db.rollback()
+        target.unlink(missing_ok=True)
+        raise
+    return {"data": dict(row)}
+
+
+@router.get("/tickets/{ticket_id}/attachments")
+def list_ticket_attachments(ticket_id: UUID, claims: dict = Depends(current_claims),
+                            db: Session = Depends(get_db)):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
+    rows = db.execute(text("""
+      select a.id::text,a.original_filename,a.content_type,a.byte_size,a.sha256_hex,a.created_at,
+             coalesce(u.display_name,'Society member') uploaded_by_name
+      from ticket_attachments a left join users u on u.id=a.uploaded_by
+      where a.ticket_id=:ticket_id order by a.created_at
+    """), {"ticket_id": ticket_id}).mappings().all()
+    return {"data": [dict(row) for row in rows]}
+
+
+@router.get("/tickets/{ticket_id}/attachments/{attachment_id}/download")
+def download_ticket_attachment(ticket_id: UUID, attachment_id: UUID,
+                               claims: dict = Depends(current_claims),
+                               db: Session = Depends(get_db)):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
+    row = db.execute(text("""
+      select storage_key,original_filename,content_type
+      from ticket_attachments where id=:attachment_id and ticket_id=:ticket_id
+    """), {"attachment_id": attachment_id, "ticket_id": ticket_id}).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    target = attachment_path(row["storage_key"])
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Attachment content is unavailable")
+    return FileResponse(target, media_type=row["content_type"],
+                        filename=row["original_filename"], content_disposition_type="attachment")
