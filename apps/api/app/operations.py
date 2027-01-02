@@ -1,3 +1,6 @@
+import hashlib
+import json
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -207,6 +210,34 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
     if payload.location_scope not in {"flat","common_area"}: raise HTTPException(422,"Invalid location scope")
     flat_id = (payload.flat_id or claims.get("flat_id")) if payload.location_scope == "flat" else None
     if payload.location_scope == "flat" and not flat_id: raise HTTPException(422,"A flat is required for an inside-flat request")
+    idempotency_record_id = None
+    if idempotency_key is not None:
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", idempotency_key):
+            raise HTTPException(422, "Idempotency-Key must be 1–128 safe ASCII characters")
+        request_body = json.dumps(payload.model_dump(), sort_keys=True, separators=(",", ":"), default=str)
+        request_hash = hashlib.sha256(request_body.encode("utf-8")).hexdigest()
+        claimed = db.execute(text("""
+          insert into idempotency_keys(society_id,actor_user_id,idempotency_key,request_hash)
+          values(cast(:sid as uuid),cast(:uid as uuid),:key,:hash)
+          on conflict(society_id,actor_user_id,idempotency_key) do nothing
+          returning id::text
+        """), {"sid":claims["society_id"],"uid":claims["sub"],"key":idempotency_key,"hash":request_hash}).first()
+        if claimed:
+            idempotency_record_id = claimed[0]
+        else:
+            previous = db.execute(text("""
+              select request_hash,response_status,response_body
+              from idempotency_keys
+              where society_id=cast(:sid as uuid) and actor_user_id=cast(:uid as uuid)
+                and idempotency_key=:key
+            """), {"sid":claims["society_id"],"uid":claims["sub"],"key":idempotency_key}).mappings().first()
+            if not previous:
+                raise HTTPException(409, "Unable to resolve the idempotent request; retry with a new key")
+            if previous["request_hash"] != request_hash:
+                raise HTTPException(409, "This Idempotency-Key was already used with a different complaint")
+            if previous["response_body"] is None:
+                raise HTTPException(409, "This complaint submission is still being processed")
+            return previous["response_body"]
     now = datetime.now(timezone.utc)
     policy = db.execute(text("""
       select timezone,business_days,business_start::text,business_end::text,holidays,
@@ -242,8 +273,16 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
       {"sid":claims["society_id"],"uid":claims["sub"],"tid":ticket["id"],"summary":f"Ticket #{ticket['ticket_number']} created: {payload.title}"})
     write_audit(db, claims, action="ticket.create", entity_type="ticket", entity_id=ticket["id"],
                 after={"status": ticket["status"], "priority": ticket["priority"]})
+    response_body = {"data":dict(ticket)}
+    if idempotency_record_id:
+        serialized_response = json.dumps(response_body, default=lambda value: value.isoformat() if isinstance(value, datetime) else str(value))
+        db.execute(text("""
+          update idempotency_keys
+          set response_status=201,response_body=cast(:body as jsonb)
+          where id=cast(:id as uuid)
+        """), {"body":serialized_response,"id":idempotency_record_id})
     db.commit()
-    return {"data":dict(ticket)}
+    return response_body
 
 @router.post("/tickets/{ticket_id}/transition")
 def transition_ticket(ticket_id: UUID, payload: TransitionInput, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
