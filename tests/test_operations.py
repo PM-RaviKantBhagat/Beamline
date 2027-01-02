@@ -73,3 +73,14 @@ def test_assignee_transition_scope_is_limited_to_assigned_resources():
         role="vendor", user_id="vendor-user", assigned_user_id=None,
         is_vendor_owner=True, target="closed"
     )
+
+
+def test_sla_weekday_mapping_uses_monday_zero_consistently():
+    from datetime import datetime, timezone
+    from app.operations import add_business_minutes
+
+    # Monday is weekday 0; Tuesday is weekday 1. A Monday-only calendar
+    # must roll a Tuesday request forward to the following Monday.
+    start = datetime(2027, 1, 5, 10, 0, tzinfo=timezone.utc)
+    due = add_business_minutes(start, 60, "UTC", [0], "09:00", "18:00", [])
+    assert due.isoformat().startswith("2027-01-11T10:00:00")
