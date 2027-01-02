@@ -554,6 +554,53 @@ def mark_notification_read(notification_id: UUID,claims: dict=Depends(current_cl
     return {"data":dict(row)}
 
 
+class NotificationPreferencesInput(BaseModel):
+    ticket_updates: bool = True
+    work_order_updates: bool = True
+    sla_escalations: bool = True
+
+
+DEFAULT_NOTIFICATION_PREFERENCES = {
+    "ticket_updates": True,
+    "work_order_updates": True,
+    "sla_escalations": True,
+}
+
+
+@router.get("/notification-preferences")
+def get_notification_preferences(claims: dict=Depends(current_claims),db: Session=Depends(get_db)):
+    scoped(db,claims)
+    saved = db.execute(text("""
+      select preferences from user_notification_preferences
+      where society_id=:sid and user_id=cast(:uid as uuid)
+    """), {"sid":claims["society_id"],"uid":claims["sub"]}).scalar_one_or_none()
+    preferences = {**DEFAULT_NOTIFICATION_PREFERENCES, **(saved or {})}
+    return {"data":preferences}
+
+
+@router.put("/notification-preferences")
+def save_notification_preferences(payload: NotificationPreferencesInput,
+                                  claims: dict=Depends(current_claims),db: Session=Depends(get_db)):
+    scoped(db,claims)
+    before = db.execute(text("""
+      select preferences from user_notification_preferences
+      where society_id=:sid and user_id=cast(:uid as uuid)
+    """), {"sid":claims["society_id"],"uid":claims["sub"]}).scalar_one_or_none()
+    preferences = payload.model_dump()
+    db.execute(text("""
+      insert into user_notification_preferences(society_id,user_id,preferences,updated_at)
+      values(:sid,cast(:uid as uuid),cast(:preferences as jsonb),now())
+      on conflict(society_id,user_id) do update
+      set preferences=excluded.preferences,updated_at=now()
+    """), {"sid":claims["society_id"],"uid":claims["sub"],
+           "preferences":payload.model_dump_json()})
+    write_audit(db,claims,action="notification_preferences.update",
+      entity_type="notification_preferences",entity_id=claims["sub"],
+      before=before or DEFAULT_NOTIFICATION_PREFERENCES,after=preferences)
+    db.commit()
+    return {"data":preferences}
+
+
 def parse_clock_time(value: str):
     # Browsers send HH:MM; the stored policy is returned as HH:MM:SS. Accept both so it round-trips.
     return datetime.strptime(value, "%H:%M:%S" if value.count(":") == 2 else "%H:%M").time()
