@@ -29,33 +29,49 @@ Last updated: 2027-01-02
 - CI run 52287068037 passed frontend typecheck/build, migrations, seed, migration/seed repeatability, RLS smoke tests and pytest.
 
 ## Phase 2 implementation in this branch
-- Added migration `003_phase2_core_operations.sql`: tickets, immutable ticket events, planner tasks, work orders, notifications and activity events.
-- Added fail-closed RLS and role/resource-scoped policies for residents, managers, assignees, vendors and staff.
-- Added FastAPI endpoints for command-centre data, tickets, ticket transitions, assignment/work-order creation, assignee work-order responses, planner tasks, activity and notifications.
-- Ticket lifecycle validates allowed transitions, separates response and resolution deadlines, records events and supports resident-visible updates and authorized reopening.
-- Added 12 synthetic sample tickets and four planner tasks to the idempotent demo seed.
-- Added a live command-centre UI with API-backed priority queue, task planner and task completion.
-- Added a ticket workspace with search/filter, complaint creation, lifecycle actions, SLA dates and event timeline.
-- Added Phase 2 route/API documentation and route/lifecycle tests.
-- Added manager-side assignment directory, staff/vendor assignment panel, assignee work portal, work-order verification and manager closure.
-- Added assignee notifications, explicit work-order transition validation and work-order visibility in ticket detail.
-- Added resident home with request summaries and visible ticket updates, plus personal notification centre and mark-read action.
-- Added configurable society SLA policies (timezone, business days/hours, holidays, per-priority response/resolution targets and escalation grace period), business-calendar deadline calculation at ticket creation, and idempotent overdue escalation evaluation with manager notifications.
-- Added SLA settings UI and manual evaluator action. Added a dedicated Compose SLA worker that periodically evaluates active societies and creates idempotent escalations and manager notifications using RLS-scoped runtime sessions.
-- CORS permits the planner's PATCH task-status action.
+
+### Core resident-to-resolution workflow
+- Resident complaint intake supports flat and common-area tickets; common-area requests do not inherit or expose the resident's flat ID.
+- Manager command centre, ticket triage, priority/status transitions, staff/vendor assignment, work orders, completion verification, resident reopening, planner tasks and ticket activity timeline are implemented.
+- Residents, society managers/committee, direct staff and vendors have role-scoped views. Vendor ticket/work-order access is constrained to the assigned vendor identity.
+- Ticket changes, assignments, work-order lifecycle, incident changes, SLA policy updates and user notification-preference changes write audit evidence.
+
+### SLA, escalation and notifications
+- Society SLA policies support time zone, business days/hours, holidays, priority-specific response/resolution targets and escalation grace periods.
+- A dedicated Compose SLA worker evaluates societies independently, writes idempotent escalation events/notifications, catches per-society failures, handles graceful shutdown and emits an atomic health heartbeat.
+- The worker health check reports stale/degraded cycles. Compose health state alone does not deliver external alerts or restart an unhealthy-but-running process; production monitoring/orchestration must be configured.
+- Users can configure ticket, work-order and SLA in-app notification categories. Preferences are user/society scoped and applied at notification insert time. Notification list/read state is recipient-only.
+- The manual SLA evaluator endpoint remains available for authorized managers.
+
+### Evidence and voice intake
+- Ticket evidence and voice recordings use the shared storage adapter. Local persistent-volume and S3-compatible backends are supported; S3 uploads request server-side encryption and private cache semantics.
+- JPEG, PNG, WebP, PDF, UTF-8 text and supported audio signatures are checked server-side. File sizes are capped at 10 MB (ticket evidence) and 25 MB (voice).
+- ClamAV INSTREAM scanning is available. Production defaults to fail-closed when scanner configuration is missing/unavailable; a detected threat is rejected. The production scanner service itself must be provisioned.
+- Downloads are authorization-checked, use private/no-store and nosniff headers, and safely encode filenames.
+- Voice uploads store manual transcripts and can optionally call the OpenAI file-transcription endpoint using `gpt-transcribe`. A resident must explicitly opt in for each recording; the consent timestamp is stored. Transcripts remain editable and must be reviewed before ticket conversion. Without consent, provider credentials or a successful provider response, manual review remains available.
+- Voice-to-ticket conversion uses an idempotency key, so retry after an interruption reuses the original ticket instead of creating a duplicate.
+
+### Duplicate detection, incidents and reliability
+- PostgreSQL trigram-based similar-ticket suggestions are available to managers. Managers must review and group tickets; automatic merges are intentionally disabled.
+- Incident creation validates selected tickets and links them with an auditable lifecycle.
+- Ticket create uses database-backed `Idempotency-Key` handling: a retry with the same payload replays the original response; reuse with a different payload is rejected. Idempotency records are private to their creator.
+- Automated tests now cover ticket evidence cross-flat isolation, vendor-to-vendor boundaries, notification recipient/read ownership, resident common-area ticket insertion, idempotent ticket and voice conversion retries, voice transcription consent, malware-scanner fail-closed behaviour, object-storage safety, incident lifecycle and SLA worker health/failure isolation.
+
+### PWA and offline complaint submission
+- The service worker caches the public shell and static assets only. API traffic, uploads, downloads and private society data are not service-worker cached.
+- An offline-only workspace can restore from tab-scoped session context after a reload; cached client context never authorizes server data access.
+- Complaint drafts are saved to IndexedDB for up to seven days and replayed with the same idempotency key when connectivity returns. Browser draft storage is not encrypted at rest and should not be used on shared/untrusted devices.
+- Offline use is limited to complaint drafts; ticket data, other server workflows, evidence uploads/downloads and background actions require connectivity.
 
 ## Phase 2 remaining work — do not mark complete
-- Validate worker operations under production service supervision, including alerting, graceful shutdown and multi-tenant failure recovery.
-- Ticket attachment upload/list/download and tenant-scoped metadata are implemented with local persistent-volume storage. Server-side file-signature validation now rejects MIME-spoofed JPEG, PNG, WebP, PDF and UTF-8 text uploads; production shared object storage, malware scanning and retention remain.
-- Evidence and voice-recording downloads now send `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`; integration tests assert these headers for resident and manager access. This prevents shared-cache retention and MIME sniffing of private uploads.
-- Voice audio intake, transcript review and conversion into a ticket are implemented. Audio container/frame signatures are validated server-side, authorized users can replay/download the original recording, and a database-backed conversion claim prevents concurrent duplicate ticket creation (migration 011). Automatic speech recognition provider integration remains.
-- Added PostgreSQL trigram-based similar-ticket suggestions, manager-reviewed incident grouping, ticket-to-incident links and incident status updates. Automatic merges are intentionally disabled; a manager must review and group tickets.
-- Added unit tests for accepted/rejected attachment and audio signatures, plus API integration tests for voice upload, recording access, transcript review, ticket conversion, duplicate conversion rejection and MIME spoofing. CI now applies migrations 008–011 and re-applies them during repeatability verification.
-- Added manager-only incident detail retrieval and ticket-linked internal audit events for incident status changes; integration coverage exercises grouping, duplicate rejection, detail visibility and lifecycle events.
-- Complete resident PWA/offline behaviour, resident notification preferences and full own-flat/common-area ticket intake.
-- Add end-to-end API/RLS tests for resident privacy, cross-flat isolation, vendor assignment boundaries, state transitions, incident visibility and notification ownership.
-- Confirm the expanded CI workflow passes on the latest branch head, including migrations 008–010, repeatability, RLS smoke tests and upload-validation tests.
-- Attach the ten original UI mockup PNGs when available and compare the Phase 2 screens against the references.
+- Confirm latest combined CI passes for the current branch head, including migrations 001–016, migration/seed repeatability, RLS smoke tests, frontend typecheck/lint/build and all API tests.
+- Provision and validate production infrastructure: private S3 bucket/credentials, ClamAV daemon, OpenAI API key (only if automatic transcription is enabled), monitoring/alert delivery and orchestration-level unhealthy-worker remediation.
+- Run real audio acceptance tests with representative Indian English, Hindi and code-switching, noisy recordings, long/short clips, and verify transcript quality and fallback behaviour. Current CI mocks the transcription provider; it does not call a live account.
+- Define and implement an approved retention/deletion policy and test backup/restore for local and S3 evidence storage. No retention period is assumed by the code.
+- Complete full cross-role end-to-end browser testing, accessibility checks, load/performance checks and production security review.
+- The offline queue is functional for drafts but does not encrypt IndexedDB contents at rest; no offline read access, uploads, or cross-device sync are provided.
+- Attach the ten original UI mockup PNGs when available and compare Phase 2 screens against the handoff references. The supplied guide did not include those PNGs, so pixel parity is not verified.
+- No production deployment or production-provider validation has been performed.
 
 ## Verification policy
 Only mark a feature implemented when its happy path, error path, authorization and audit behaviour are present and tested. Never treat a UI-only control or a stored SLA timestamp as a completed escalation workflow. No deployment has been performed.
