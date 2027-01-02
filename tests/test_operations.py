@@ -190,3 +190,43 @@ def test_incident_payload_requires_multiple_tickets_and_valid_category():
         pass
     payload = IncidentCreate(title="Water supply outage",category="Water",ticket_ids=[uuid4(),uuid4()])
     assert len(payload.ticket_ids) == 2
+
+
+def test_sla_worker_continues_after_one_society_fails(monkeypatch):
+    from app import sla_worker
+
+    tenants = [
+        {"society_id": "society-one", "manager_user_id": "manager-one"},
+        {"society_id": "society-two", "manager_user_id": "manager-two"},
+    ]
+
+    class FakeResult:
+        def mappings(self):
+            return self
+        def all(self):
+            return tenants
+
+    class FakeAuthSession:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def execute(self, *_args, **_kwargs):
+            return FakeResult()
+
+    monkeypatch.setattr(sla_worker, "AuthSessionLocal", FakeAuthSession)
+    processed = []
+
+    def evaluate(society_id, manager_user_id):
+        processed.append((society_id, manager_user_id))
+        if society_id == "society-one":
+            raise RuntimeError("simulated tenant database failure")
+        return {"checked_tickets": 4, "new_escalations": 2}
+
+    monkeypatch.setattr(sla_worker, "evaluate_society", evaluate)
+    result = sla_worker.run_cycle()
+
+    assert processed == [("society-one", "manager-one"), ("society-two", "manager-two")]
+    assert result == {
+        "societies": 1, "checked_tickets": 4, "new_escalations": 2, "failed_societies": 1
+    }
