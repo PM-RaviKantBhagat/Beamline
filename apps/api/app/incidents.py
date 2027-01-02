@@ -72,6 +72,31 @@ def list_incidents(claims: dict = Depends(current_claims), db: Session = Depends
     return {"data":[dict(row) for row in rows]}
 
 
+@router.get("/incidents/{incident_id}")
+def get_incident(incident_id: UUID, claims: dict = Depends(current_claims),
+                 db: Session = Depends(get_db)):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
+    if claims["role"] not in MANAGER_ROLES:
+        raise HTTPException(status_code=403, detail="Only society managers can view incident details")
+    incident = db.execute(text("""
+      select id::text,title,category,status,summary,created_at,updated_at,closed_at
+      from incidents where id=:id and society_id=:sid
+    """), {"id": incident_id, "sid": claims["society_id"]}).mappings().first()
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    tickets = db.execute(text("""
+      select t.id::text,t.ticket_number,t.title,t.category,t.status,t.priority,
+             t.location_label,t.created_at,it.linked_at,
+             coalesce(u.display_name,'Society member') reporter_name
+      from incident_tickets it join tickets t on t.id=it.ticket_id
+      left join users u on u.id=t.reporter_user_id
+      where it.incident_id=:id and it.society_id=:sid
+      order by it.linked_at,t.ticket_number
+    """), {"id": incident_id, "sid": claims["society_id"]}).mappings().all()
+    return {"data": {**dict(incident), "tickets": [dict(row) for row in tickets]}}
+
+
 @router.post("/incidents", status_code=201)
 def create_incident(payload: IncidentCreate, claims: dict = Depends(current_claims),
                     db: Session = Depends(get_db)):
@@ -128,13 +153,26 @@ def update_incident(incident_id: UUID, payload: IncidentUpdate,
         raise HTTPException(status_code=403, detail="Only society managers can update incidents")
     if payload.status not in {"open","monitoring","resolved","closed"}:
         raise HTTPException(status_code=422, detail="Invalid incident status")
+    current = db.execute(text("""
+      select id::text,title,status from incidents where id=:id and society_id=:sid
+    """), {"id": incident_id, "sid": claims["society_id"]}).mappings().first()
+    if not current:
+        raise HTTPException(status_code=404, detail="Incident not found")
     row = db.execute(text("""
       update incidents set status=:status,summary=coalesce(:summary,summary),
         updated_at=now(),closed_at=case when :status='closed' then now()
           when :status in ('open','monitoring') then null else closed_at end
-      where id=:id returning id::text,title,category,status,summary,updated_at,closed_at
-    """), {"status":payload.status,"summary":payload.summary,"id":incident_id}).mappings().first()
-    if not row:
-        raise HTTPException(status_code=404, detail="Incident not found")
+      where id=:id and society_id=:sid
+      returning id::text,title,category,status,summary,updated_at,closed_at
+    """), {"status":payload.status,"summary":payload.summary,"id":incident_id,
+           "sid":claims["society_id"]}).mappings().first()
+    if current["status"] != payload.status:
+        db.execute(text("""
+          insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,message,visibility,metadata)
+          select it.society_id,it.ticket_id,:uid,'incident_status_changed',
+                 :message,'internal',jsonb_build_object('incident_id',:incident,'status',:status)
+          from incident_tickets it where it.incident_id=:incident and it.society_id=:sid
+        """), {"uid": claims["sub"], "message": "Incident status changed to " + payload.status,
+               "incident": incident_id, "status": payload.status, "sid": claims["society_id"]})
     db.commit()
     return {"data":dict(row)}
