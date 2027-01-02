@@ -613,6 +613,10 @@ def save_sla_policy(payload: SlaPolicyInput, claims: dict = Depends(current_clai
         raise HTTPException(422, "Use a valid timezone, HH:MM times and YYYY-MM-DD holiday dates")
     if start >= end:
         raise HTTPException(422, "Business end must be after business start")
+    before_row = db.execute(text("""
+      select to_jsonb(p) - 'society_id' - 'updated_by' - 'updated_at'
+      from society_sla_policies p where society_id=:sid
+    """), {"sid": claims["society_id"]}).scalar_one_or_none()
     db.execute(text("""
       insert into society_sla_policies(society_id,timezone,business_days,business_start,business_end,holidays,
        response_minutes_p0,response_minutes_p1,response_minutes_p2,response_minutes_p3,
@@ -632,6 +636,16 @@ def save_sla_policy(payload: SlaPolicyInput, claims: dict = Depends(current_clai
       "sp0":payload.resolution_minutes_p0,"sp1":payload.resolution_minutes_p1,
       "sp2":payload.resolution_minutes_p2,"sp3":payload.resolution_minutes_p3,
       "escalation":payload.escalation_minutes,"uid":claims["sub"]})
+    after_row = db.execute(text("""
+      select to_jsonb(p) - 'society_id' - 'updated_by' - 'updated_at'
+      from society_sla_policies p where society_id=:sid
+    """), {"sid": claims["society_id"]}).scalar_one()
+    write_audit(
+        db, claims, action="sla_policy.update", entity_type="society_sla_policy",
+        entity_id=claims["society_id"],
+        before=before_row,
+        after=after_row,
+    )
     db.commit()
     return get_sla_policy(claims, db)
 
