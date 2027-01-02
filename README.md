@@ -44,6 +44,7 @@ docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/013_idempotency_key_writes.sql
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/014_common_area_ticket_insert_policy.sql
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/015_idempotency_key_read_isolation.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/016_voice_transcription_consent.sql
 ```
 
 ### 3. Start the API and seed demo data
