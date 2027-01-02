@@ -46,9 +46,9 @@ Last updated: 2027-01-02
 
 ## Phase 2 remaining work — do not mark complete
 - Validate worker operations under production service supervision, including alerting, graceful shutdown and multi-tenant failure recovery.
-- Ticket attachment upload/list/download and tenant-scoped metadata are implemented with local persistent-volume storage; production shared object storage, malware scanning and retention remain.\n- Voice audio intake, transcript review and conversion into a ticket are implemented; automatic speech recognition provider integration remains.\n- Duplicate/repeat-issue detection and linked incident workflow remain.
+- Ticket attachment upload/list/download and tenant-scoped metadata are implemented with local persistent-volume storage; production shared object storage, malware scanning and retention remain.\n- Voice audio intake, transcript review and conversion into a ticket are implemented; automatic speech recognition provider integration remains.\n- Added PostgreSQL trigram-based similar-ticket suggestions, manager-reviewed incident grouping, ticket-to-incident links and incident status updates. Automatic merges are intentionally disabled; a manager must review and group tickets.
 - Complete resident PWA/offline behaviour, resident notification preferences and full own-flat/common-area ticket intake.
-- Add end-to-end API/RLS tests for resident privacy, cross-flat isolation, vendor assignment boundaries, state transitions and notification ownership.
+- Add end-to-end API/RLS tests for resident privacy, cross-flat isolation, vendor assignment boundaries, state transitions, incident visibility and notification ownership.
 - Run the current Phase 2 CI workflow and resolve every failure before considering the phase exit gate.
 - Run the current Phase 2 CI workflow and resolve every failure before considering the phase exit gate.
 - Attach the ten original UI mockup PNGs when available and compare the Phase 2 screens against the references.
