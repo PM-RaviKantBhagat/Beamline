@@ -55,6 +55,10 @@ services:
       CLAMAV_PORT: ${CLAMAV_PORT:-3310}
       CLAMAV_TIMEOUT_SECONDS: ${CLAMAV_TIMEOUT_SECONDS:-20}
       BEAMLINE_REQUIRE_MALWARE_SCAN: ${BEAMLINE_REQUIRE_MALWARE_SCAN:-false}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_API_BASE_URL: ${OPENAI_API_BASE_URL:-https://api.openai.com/v1}
+      BEAMLINE_ASR_MODEL: ${BEAMLINE_ASR_MODEL:-gpt-transcribe}
+      BEAMLINE_ASR_TIMEOUT_SECONDS: ${BEAMLINE_ASR_TIMEOUT_SECONDS:-75}
     volumes:
       - beamline_attachments:/data/beamline/attachments
     ports:
