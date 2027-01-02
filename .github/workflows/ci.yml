@@ -1,9 +1,9 @@
 name: beamline CI
 on:
   push:
-    branches: [main, "phase-1/**"]
+    branches: [main, "phase-1/**", "phase-2/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "phase-1/**", "phase-2/**"]
 concurrency:
   group: beamline-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -17,6 +17,7 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm run build
   api:
     runs-on: ubuntu-latest
@@ -39,6 +40,9 @@ jobs:
       AUTH_DATABASE_URL: postgresql+psycopg://beamline_auth:local-auth-password@localhost:5432/beamline
       SEED_DATABASE_URL: postgresql+psycopg://beamline_owner:local-owner-password@localhost:5432/beamline
       JWT_SECRET: ci-only-secret-change-before-deploy-000000000000000
+      BEAMLINE_ATTACHMENT_DIR: /tmp/beamline-ci-attachments
+      APP_ENV: development
+      BEAMLINE_REQUIRE_MALWARE_SCAN: "false"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -51,6 +55,32 @@ jobs:
         run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/001_platform_foundation.sql
       - name: Apply Phase 1 reference domains migration
         run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/002_phase1_reference_domains.sql
+      - name: Apply Phase 2 core operations migration
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/003_phase2_core_operations.sql
+      - name: Apply SLA escalation migration
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/004_phase2_sla_escalations.sql
+      - name: Apply session revocation and assignee notification migration
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_session_revocation_and_assignee_notifications.sql
+      - name: Normalize SLA weekday numbering
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_sla_weekday_normalization.sql
+      - name: Allow resident read access to society SLA policy
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/006_resident_sla_policy_read.sql
+      - name: Apply ticket attachments migration
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/007_ticket_attachments.sql
+      - name: Apply voice intake migrations
+        run: |
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/008_voice_intake.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/009_voice_intake_owner_updates.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/010_incident_grouping.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/011_voice_conversion_claim.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/012_user_notification_preferences.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/013_idempotency_key_writes.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/014_common_area_ticket_insert_policy.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/015_idempotency_key_read_isolation.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/016_voice_transcription_consent.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/017_file_retention_controls.sql
+      - name: Apply incident grouping migration
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/010_incident_grouping.sql
       - name: Seed synthetic Greenwood Residency
         run: python -m app.demo_seed
         env:
@@ -59,6 +89,24 @@ jobs:
         run: |
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/001_platform_foundation.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/002_phase1_reference_domains.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/003_phase2_core_operations.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/004_phase2_sla_escalations.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_session_revocation_and_assignee_notifications.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_sla_weekday_normalization.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_sla_weekday_normalization.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/006_resident_sla_policy_read.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/007_ticket_attachments.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/007_ticket_attachments.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/008_voice_intake.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/009_voice_intake_owner_updates.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/010_incident_grouping.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/011_voice_conversion_claim.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/012_user_notification_preferences.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/013_idempotency_key_writes.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/014_common_area_ticket_insert_policy.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/015_idempotency_key_read_isolation.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/016_voice_transcription_consent.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/017_file_retention_controls.sql
           python -m app.demo_seed
         env:
           PYTHONPATH: apps/api

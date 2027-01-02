@@ -4,6 +4,9 @@ from sqlalchemy.orm import sessionmaker
 from .config import settings
 from .security import hash_password
 
+if not settings.seed_database_url.strip():
+    raise RuntimeError("SEED_DATABASE_URL is required for the one-shot demo seed; do not add it to API runtime.")
+
 seed_engine = create_engine(settings.seed_database_url, pool_pre_ping=True, future=True)
 SeedSessionLocal = sessionmaker(bind=seed_engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
@@ -15,6 +18,7 @@ DEMO_USERS = [
     ("tenant@greenwood.demo", "Mira Tenant", "tenant", "A-102"),
     ("vendor@greenwood.demo", "Northstar Plumbing", "vendor", None),
     ("vendor2@greenwood.demo", "Apex Lift Services", "vendor", None),
+    ("staff@greenwood.demo", "Greenwood Maintenance Staff", "direct_staff", None),
 ]
 
 def seed() -> None:
@@ -109,8 +113,58 @@ def seed() -> None:
               on conflict (document_id,chunk_index) do update set content=excluded.content
             """), {"society_id": society_id, "document_id": document_id, "content": body})
 
+        # Deterministic Phase 2 sample operations. All records are synthetic.
+        sample_tickets = [
+            ("Water seepage near B-304 ceiling", "Plumbing", "Water is appearing near the bedroom ceiling after rain. Please inspect the source.", "P1", "flat", "Tower B · B-304", "B-304"),
+            ("Tower B lift stopped between floors", "Lift", "Lift B is out of service. Security has isolated the lift and informed the manager.", "P0", "common_area", "Tower B · Lift lobby", None),
+            ("Low water pressure in Tower A", "Water supply", "Residents on upper floors report low water pressure since morning.", "P1", "common_area", "Tower A · Water riser", None),
+            ("Corridor light flickering", "Electrical", "Light on the third-floor corridor is flickering.", "P2", "common_area", "Tower A · Floor 3", None),
+            ("Garbage collection missed", "Housekeeping", "Waste has not been collected from the service area.", "P2", "common_area", "Tower B · Service area", None),
+            ("Geyser inspection request", "Plumbing", "Please inspect the geyser connection and water inlet.", "P3", "flat", "Tower A · A-102", "A-102"),
+            ("Fire panel routine check", "Fire / life safety", "Scheduled visual inspection and panel status verification.", "P2", "common_area", "Tower A · Ground floor", None),
+            ("Basement pump vibration", "Water supply", "Unusual vibration reported near the underground water pump.", "P1", "common_area", "Basement pump room", None),
+            ("Loose handrail near staircase", "Civil / masonry", "Handrail fixing is loose and needs attention.", "P2", "common_area", "Tower B · Staircase", None),
+            ("Parking area drain blockage", "Civil / masonry", "Water is collecting near the parking drain after cleaning.", "P2", "common_area", "Basement parking", None),
+            ("Common area housekeeping", "Housekeeping", "Deep cleaning requested for the community entrance.", "P3", "common_area", "Main entrance", None),
+            ("Electrical panel thermal scan", "Electrical", "Schedule a qualified vendor to inspect the electrical panel.", "P2", "common_area", "Electrical room", None),
+        ]
+        for title, category, description, priority, scope, location, flat_number in sample_tickets:
+            flat_id = None
+            if flat_number:
+                flat_id = db.execute(text("""select f.id from flats f where f.society_id=:sid and f.flat_number=:flat limit 1"""),
+                                     {"sid": society_id, "flat": flat_number}).scalar_one()
+            reporter_id = manager_id if scope == "common_area" or flat_number != "A-102" else db.execute(
+                text("select id from users where email='tenant@greenwood.demo'")).scalar_one()
+            db.execute(text("""
+              insert into tickets(society_id,flat_id,reporter_user_id,category,title,description,location_scope,location_label,
+                priority,status,source_channel,response_due_at,resolution_due_at)
+              select :sid,:flat,:reporter,:category,:title,:description,:scope,:location,:priority,
+                case when :priority='P0' then 'triaged' else 'new' end,'manager_entry',
+                now()+interval '2 hours',now()+case when :priority='P0' then interval '2 hours'
+                  when :priority='P1' then interval '12 hours' when :priority='P2' then interval '24 hours' else interval '72 hours' end
+              where not exists(select 1 from tickets where society_id=:sid and title=:title)
+            """), {"sid": society_id, "flat": flat_id, "reporter": reporter_id, "category": category,
+                   "title": title, "description": description, "scope": scope, "location": location, "priority": priority})
+
+        db.execute(text("""
+          insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,to_status,message,visibility)
+          select t.society_id,t.id,t.reporter_user_id,'created',t.status,'Synthetic demo request created','resident'
+          from tickets t where t.society_id=:sid and not exists(
+            select 1 from ticket_events e where e.ticket_id=t.id and e.event_type='created')
+        """), {"sid": society_id})
+        db.execute(text("""
+          insert into tasks(society_id,title,description,priority,status,assigned_to,created_by,starts_at,due_at,estimated_minutes,time_block)
+          select :sid,v.title,v.description,v.priority,'open',:manager,:manager,now()+v.starts,now()+v.due,v.minutes,v.block
+          from (values
+            ('Inspect Tower B lift outage','Coordinate Apex Lift Services and confirm safe isolation.','P0',interval '1 hour',interval '2 hours',90,'Emergency response'),
+            ('Follow up on B-304 seepage','Arrange inspection and update the resident.','P1',interval '2 hours',interval '6 hours',45,'Vendor coordination'),
+            ('Review water pump vibration','Ask maintenance vendor for inspection findings.','P1',interval '3 hours',interval '8 hours',45,'Inspections'),
+            ('Check corridor lighting','Verify replacement and close the work order.','P2',interval '1 day',interval '2 days',30,'Routine maintenance')
+          ) as v(title,description,priority,starts,due,minutes,block)
+          where not exists(select 1 from tasks x where x.society_id=:sid and x.title=v.title)
+        """), {"sid": society_id, "manager": manager_id})
         db.commit()
-        print("Seed complete: Greenwood Residency, 2 towers, 50 synthetic flats, 3 vendors, 6 assets, 3 knowledge documents and 7 demo identities.")
+        print("Seed complete: Greenwood Residency, 2 towers, 50 synthetic flats, 3 vendors, 6 assets, 3 knowledge documents, 7 identities, 12 tickets and 4 planner tasks.")
     except Exception:
         db.rollback()
         raise

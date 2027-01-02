@@ -4,14 +4,15 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from .config import settings
-from .db import get_db, set_request_context
+from .audit import write_audit
+from .db import SessionLocal, get_db, set_request_context
 from .auth_db import AuthSessionLocal
 from .schemas import LoginRequest, SessionResponse, UserContext
 from .security import create_access_token, decode_access_token, verify_password
 
 app = FastAPI(title="beamline API", version="0.1.0", openapi_url="/api/v1/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True,
-                   allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key"])
+                   allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key"])
 bearer = HTTPBearer(auto_error=False)
 
 @app.get("/health")
@@ -23,11 +24,21 @@ def ready(db: Session = Depends(get_db)):
     db.execute(text("select 1"))
     return {"status": "ready", "database": "connected"}
 
+def scope_to_claims(db: Session, claims: dict) -> None:
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"], role=claims["role"], flat_id=claims.get("flat_id"))
+
 def current_claims(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), session_cookie: str | None = Cookie(default=None, alias="beamline_session")) -> dict:
     token = session_cookie or (credentials.credentials if credentials else None)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
-    return decode_access_token(token)
+    claims = decode_access_token(token)
+    with SessionLocal() as db:
+        scope_to_claims(db, claims)
+        revoked = db.execute(text("select 1 from revoked_sessions where session_id=cast(:jti as uuid)"),
+                             {"jti": claims["jti"]}).first()
+    if revoked:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session")
+    return claims
 
 @app.post("/api/v1/auth/login", response_model=SessionResponse)
 def login(payload: LoginRequest, response: Response):
@@ -45,12 +56,34 @@ def login(payload: LoginRequest, response: Response):
     if not result or not verify_password(payload.password, result["password_hash"]):
         raise HTTPException(status_code=401, detail="Email, password or selected role is incorrect")
     token = create_access_token(user_id=result["user_id"], society_id=result["society_id"], role=result["role"], flat_id=result["flat_id"])
+    claims = decode_access_token(token)
+    with SessionLocal() as db:
+        scope_to_claims(db, claims)
+        write_audit(db, claims, action="auth.login", entity_type="session", entity_id=claims["jti"], after={"role": claims["role"]})
+        db.commit()
     user = UserContext(user_id=result["user_id"], society_id=result["society_id"], society_name=result["society_name"], role=result["role"], flat_id=result["flat_id"])
     response.set_cookie(key="beamline_session", value=token, httponly=True, secure=settings.app_env == "production", samesite="lax", max_age=settings.access_token_minutes * 60, path="/api/v1")
     return SessionResponse(user=user)
 
 @app.post("/api/v1/auth/logout")
-def logout(response: Response):
+def logout(response: Response, credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+           session_cookie: str | None = Cookie(default=None, alias="beamline_session")):
+    # Revoke server-side first: clearing the cookie alone would leave a copied token usable.
+    # A missing, expired or already revoked token needs no revocation, so logout stays idempotent.
+    try:
+        claims = current_claims(credentials, session_cookie)
+    except HTTPException:
+        claims = None
+    if claims:
+        with SessionLocal() as db:
+            scope_to_claims(db, claims)
+            revoked = db.execute(text("""
+              insert into revoked_sessions(session_id,society_id,user_id,expires_at)
+              values(cast(:jti as uuid),:sid,:uid,to_timestamp(:exp)) on conflict do nothing returning session_id
+            """), {"jti": claims["jti"], "sid": claims["society_id"], "uid": claims["sub"], "exp": claims["exp"]}).first()
+            if revoked:
+                write_audit(db, claims, action="auth.logout", entity_type="session", entity_id=claims["jti"])
+            db.commit()
     response.delete_cookie(key="beamline_session", path="/api/v1", httponly=True, secure=settings.app_env == "production", samesite="lax")
     return {"data": {"signed_out": True}}
 
@@ -87,3 +120,16 @@ def society_overview(claims: dict = Depends(current_claims), db: Session = Depen
     if not row:
         raise HTTPException(status_code=404, detail="Society not found")
     return {"data": dict(row), "meta": {"source": "database"}}
+
+
+from .operations import router as operations_router
+app.include_router(operations_router)
+
+from .attachments import router as attachments_router
+app.include_router(attachments_router)
+
+from .voice_intake import router as voice_intake_router
+app.include_router(voice_intake_router)
+
+from .incidents import router as incidents_router
+app.include_router(incidents_router)

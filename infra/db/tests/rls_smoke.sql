@@ -29,6 +29,12 @@ select set_config('app.society_id', current_setting('test.society_one'), true);
 select set_config('app.role', 'owner', true);
 select set_config('app.flat_id', current_setting('test.own_flat_id'), true);
 
+-- Seed one policy per society before switching to the RLS-enforced runtime role.
+insert into society_sla_policies(society_id) values
+  (current_setting('test.society_one')::uuid),
+  (current_setting('test.society_two')::uuid)
+on conflict (society_id) do nothing;
+
 set local role beamline_app;
 
 do $test$
@@ -45,6 +51,10 @@ begin
   perform set_config('app.society_id', current_setting('test.society_one'), true);
   perform set_config('app.role', 'owner', true);
   perform set_config('app.flat_id', current_setting('test.own_flat_id'), true);
+  select count(*) into own_count from society_sla_policies;
+  if own_count <> 1 then raise exception 'Resident should read exactly own society SLA policy, got %', own_count; end if;
+  select count(*) into own_count from society_sla_policies where society_id=current_setting('test.society_two')::uuid;
+  if own_count <> 0 then raise exception 'Resident can read another society SLA policy'; end if;
   select count(*) into own_count from flats;
   if own_count <> 1 then raise exception 'Expected exactly one resident flat, got %', own_count; end if;
   select count(*) into cross_society_count from flats where society_id=current_setting('test.society_two')::uuid;
@@ -53,6 +63,10 @@ begin
   if cross_flat_count <> 0 then raise exception 'Cross-flat access leaked a different flat'; end if;
   select count(*) into other_membership_count from memberships where user_id=current_setting('test.other_user_id')::uuid;
   if other_membership_count <> 0 then raise exception 'Tenant-to-owner membership access leaked % rows', other_membership_count; end if;
+  -- Residents may read only their own society SLA policy.
+  if (exists (select 1 from society_sla_policies where society_id=current_setting('test.society_two')::uuid)) then
+    raise exception 'Resident can read another society SLA policy';
+  end if;
   select count(*) into committee_doc_count from knowledge_documents where visibility='committee';
   if committee_doc_count <> 0 then raise exception 'Resident can read committee-only documents'; end if;
 
