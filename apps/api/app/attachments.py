@@ -40,20 +40,20 @@ def attachment_path(storage_key: str) -> Path:
 def matches_file_signature(content_type: str, data: bytes) -> bool:
     """Reject MIME spoofing before persisting user-supplied evidence."""
     if content_type == "image/jpeg":
-        return data.startswith(b"\\xff\\xd8\\xff")
+        return data.startswith(b"\xff\xd8\xff")
     if content_type == "image/png":
-        return data.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
     if content_type == "image/webp":
         return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
     if content_type == "application/pdf":
         return data.startswith(b"%PDF-")
     if content_type == "text/plain":
         try:
-            return b"\\x00" not in data and data.decode("utf-8") is not None
+            data.decode("utf-8")
+            return b"\x00" not in data
         except UnicodeDecodeError:
             return False
     return False
-
 
 @router.post("/tickets/{ticket_id}/attachments", status_code=201)
 async def upload_ticket_attachment(
