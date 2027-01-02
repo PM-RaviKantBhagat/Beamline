@@ -70,6 +70,17 @@ def add_business_minutes(start: datetime, minutes: int, timezone_name: str,
     return current.astimezone(timezone.utc)
 
 
+
+def calculate_sla_deadline(start: datetime, minutes: int, priority: str,
+                           timezone_name: str, business_days: list[int],
+                           business_start: str, business_end: str,
+                           holidays: list) -> datetime:
+    # P0 incidents are critical and run on a continuous 24/7 clock.
+    if priority == "P0":
+        return (start + timedelta(minutes=minutes)).astimezone(timezone.utc)
+    return add_business_minutes(start, minutes, timezone_name, business_days,
+                                business_start, business_end, holidays)
+
 def scoped(db: Session, claims: dict):
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
                         role=claims["role"], flat_id=claims.get("flat_id"))
@@ -208,15 +219,12 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
       "business_end":"18:00:00","holidays":[],
       "response_minutes_p0":60,"response_minutes_p1":240,"response_minutes_p2":480,"response_minutes_p3":1440,
       "resolution_minutes_p0":240,"resolution_minutes_p1":720,"resolution_minutes_p2":1440,"resolution_minutes_p3":4320}
-    # P0 is a critical incident: its response and resolution clocks run 24/7.
-    if payload.priority == "P0":
-        response_due = now + timedelta(minutes=policy["response_minutes_p0"])
-        resolution_due = now + timedelta(minutes=policy["resolution_minutes_p0"])
-    else:
-        response_due = add_business_minutes(now, policy["response_minutes_"+payload.priority.lower()],
-          policy["timezone"], policy["business_days"], policy["business_start"], policy["business_end"], policy["holidays"])
-        resolution_due = add_business_minutes(now, policy["resolution_minutes_"+payload.priority.lower()],
-          policy["timezone"], policy["business_days"], policy["business_start"], policy["business_end"], policy["holidays"])
+    response_due = calculate_sla_deadline(now, policy["response_minutes_"+payload.priority.lower()],
+      payload.priority, policy["timezone"], policy["business_days"], policy["business_start"],
+      policy["business_end"], policy["holidays"])
+    resolution_due = calculate_sla_deadline(now, policy["resolution_minutes_"+payload.priority.lower()],
+      payload.priority, policy["timezone"], policy["business_days"], policy["business_start"],
+      policy["business_end"], policy["holidays"])
     ticket = db.execute(text("""
       insert into tickets(society_id,flat_id,reporter_user_id,category,title,description,location_scope,location_label,
        priority,source_channel,response_due_at,resolution_due_at)
