@@ -437,3 +437,22 @@ def test_common_area_complaint_is_not_linked_to_reporters_flat():
         """), {"id": ticket_id}).mappings().one()
     assert row["location_scope"] == "common_area"
     assert row["flat_id"] is None
+
+
+def test_production_uploads_fail_closed_when_clamav_is_unavailable(monkeypatch):
+    resident = sign_in("owner", "resident")
+    ticket_id = create_ticket(resident)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("BEAMLINE_REQUIRE_MALWARE_SCAN", raising=False)
+    monkeypatch.delenv("CLAMAV_HOST", raising=False)
+
+    evidence = resident.post(f"{API}/tickets/{ticket_id}/attachments", files={
+        "file": ("inspection.txt", b"Valid UTF-8 inspection notes.", "text/plain")
+    })
+    assert evidence.status_code == 503
+    assert resident.get(f"{API}/tickets/{ticket_id}/attachments").json()["data"] == []
+
+    voice = resident.post(f"{API}/voice-intakes", files={
+        "file": ("complaint.wav", b"RIFFxxxxWAVE" + b"audio payload", "audio/wav")
+    })
+    assert voice.status_code == 503
