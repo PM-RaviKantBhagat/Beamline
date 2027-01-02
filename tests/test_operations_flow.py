@@ -156,6 +156,9 @@ def test_sla_policy_can_be_saved_exactly_as_it_was_loaded():
         assert manager.put(url, json={**loaded, "business_start": bad}).status_code == 422
     assert sign_in("owner", "resident").put(url, json=loaded).status_code == 403
     assert manager.put(url, json=original).status_code == 200
+    manager_claims = decode_access_token(manager.cookies["beamline_session"])
+    policy_audits = audit_actions(manager_claims["society_id"])
+    assert policy_audits.count("sla_policy.update") >= 3
 
 
 def test_sla_worker_escalates_once_without_the_owner_login():
