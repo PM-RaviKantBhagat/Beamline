@@ -4,6 +4,7 @@ import { Activity, AlertCircle, Bell, Building2, CalendarDays, Check, ChevronDow
 import { api, login, type Session, type UserContext } from "./lib/api";
 import OperationsPage from "./OperationsPage";
 import CommandCenter from "./CommandCenter";
+import MyWorkPage from "./MyWorkPage";
 
 const roleAccounts = [
   { role: "manager", label: "Society manager", email: "manager@greenwood.demo" },
@@ -59,6 +60,7 @@ function App() {
   const roleLabel = roleAccounts.find(r => r.role === session.user.role)?.label || session.user.role;
   if (location.pathname === "/tickets") return <OperationsPage role={session.user.role}/>;
   if (location.pathname === "/manager") return <CommandCenter role={session.user.role}/>;
+  if (location.pathname === "/my-work") return <MyWorkPage role={session.user.role}/>;
   const visibleNav = nav.map(group => ({ ...group, items: group.items.filter(item => item.roles.includes(session.user.role)) })).filter(group => group.items.length > 0);
   return <div className="app-shell">
     <aside className={mobileOpen ? "sidebar open" : "sidebar"}>
