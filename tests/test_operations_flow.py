@@ -413,3 +413,27 @@ def test_sla_worker_heartbeat_exposes_healthy_and_degraded_cycles(tmp_path, monk
     degraded = json.loads(heartbeat.read_text(encoding="utf-8"))
     assert degraded["status"] == "degraded"
     assert degraded["failed_societies"] == 1
+
+
+def test_common_area_complaint_is_not_linked_to_reporters_flat():
+    resident = sign_in("owner", "resident")
+    claims = decode_access_token(resident.cookies["beamline_session"])
+    response = resident.post(f"{API}/tickets", json={
+        "title": "Lobby light is not working",
+        "description": "The main lobby light near the entrance has stopped working.",
+        "category": "Electrical",
+        "location_scope": "common_area",
+        "location_label": "Main lobby",
+    })
+    assert response.status_code == 201, response.text
+    ticket_id = response.json()["data"]["id"]
+    assert resident.get(f"{API}/tickets/{ticket_id}").status_code == 200
+
+    with SessionLocal() as db:
+        set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                            role="owner", flat_id=claims["flat_id"])
+        row = db.execute(text("""
+          select location_scope,flat_id::text from tickets where id=cast(:id as uuid)
+        """), {"id": ticket_id}).mappings().one()
+    assert row["location_scope"] == "common_area"
+    assert row["flat_id"] is None
