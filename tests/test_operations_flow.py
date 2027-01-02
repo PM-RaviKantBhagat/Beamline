@@ -543,7 +543,7 @@ def test_voice_intake_automatically_transcribes_when_provider_is_configured(monk
     monkeypatch.setattr(voice_intake, "speech_to_text_configured", lambda: True)
     monkeypatch.setattr(voice_intake, "transcribe_audio", fake_transcribe)
     resident = sign_in("owner", "resident")
-    upload = resident.post(f"{API}/voice-intakes", files={
+    upload = resident.post(f"{API}/voice-intakes", data={"consent_to_transcribe": "true"}, files={
         "file": ("ceiling-leak.wav", b"RIFFxxxxWAVE" + b"audio payload", "audio/wav")
     })
     assert upload.status_code == 201, upload.text
@@ -562,7 +562,7 @@ def test_voice_intake_falls_back_to_manual_transcription_when_provider_fails(mon
     monkeypatch.setattr(voice_intake, "speech_to_text_configured", lambda: True)
     monkeypatch.setattr(voice_intake, "transcribe_audio", failed_transcribe)
     resident = sign_in("owner", "resident")
-    upload = resident.post(f"{API}/voice-intakes", files={
+    upload = resident.post(f"{API}/voice-intakes", data={"consent_to_transcribe": "true"}, files={
         "file": ("voice-complaint.wav", b"RIFFxxxxWAVE" + b"audio payload", "audio/wav")
     })
     assert upload.status_code == 201, upload.text
