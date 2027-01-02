@@ -39,6 +39,7 @@ jobs:
       AUTH_DATABASE_URL: postgresql+psycopg://beamline_auth:local-auth-password@localhost:5432/beamline
       SEED_DATABASE_URL: postgresql+psycopg://beamline_owner:local-owner-password@localhost:5432/beamline
       JWT_SECRET: ci-only-secret-change-before-deploy-000000000000000
+      BEAMLINE_ATTACHMENT_DIR: /tmp/beamline-ci-attachments
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
