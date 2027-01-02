@@ -194,7 +194,34 @@ def convert_voice_intake_to_ticket(intake_id: UUID, payload: VoiceTicketInput,
             raise HTTPException(status_code=404, detail="Voice intake not found")
         db.rollback()
         if existing["ticket_id"]:
-            raise HTTPException(status_code=409, detail="This voice intake has already created a ticket")
+            # Replaying an already-linked intake must return the same ticket, not a
+            # conflict or a second ticket. Require the committed idempotency response;
+            # older legacy rows without one remain a conflict rather than duplicating.
+            set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                                role=claims["role"], flat_id=claims.get("flat_id"))
+            cached = db.execute(text("""
+              select 1 from idempotency_keys
+              where society_id=cast(:sid as uuid) and actor_user_id=cast(:uid as uuid)
+                and idempotency_key=:key and response_body is not null
+            """), {"sid":claims["society_id"],"uid":claims["sub"],
+                   "key":f"voice-intake-{intake_id}"}).first()
+            db.rollback()
+            if not cached or not existing["transcript"]:
+                raise HTTPException(status_code=409, detail="This voice intake was linked before retry replay was available")
+            set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                                role=claims["role"], flat_id=claims.get("flat_id"))
+            replay_payload = TicketCreate(
+                title=payload.title,
+                description="Voice complaint transcript:\n\n" + existing["transcript"],
+                category=payload.category,
+                priority=payload.priority,
+                location_scope=payload.location_scope,
+                location_label=payload.location_label,
+                source_channel="voice",
+            )
+            replay = create_ticket(replay_payload, claims, db, f"voice-intake-{intake_id}")
+            return {"data":{"voice_intake_id":str(intake_id),"ticket":replay["data"]},
+                    "meta":{"replayed":True}}
         if not existing["transcript"]:
             raise HTTPException(status_code=422, detail="Add or review the transcript before creating a ticket")
         raise HTTPException(status_code=409, detail="This voice intake is already being converted; retry shortly")
