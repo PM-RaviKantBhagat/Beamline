@@ -55,3 +55,10 @@ Last updated: 2027-01-02
 
 ## Verification policy
 Only mark a feature implemented when its happy path, error path, authorization and audit behaviour are present and tested. Never treat a UI-only control or a stored SLA timestamp as a completed escalation workflow. No deployment has been performed.
+
+## Phase 2 navigation, SLA settings and worker role (2 January 2027)
+- Every signed-in page now sits in one shell with a role-filtered menu and sign-out. Managers, committee and the treasurer land on `/manager`, residents on `/home`, vendors and staff on `/my-work`. Pages outside a role's menu redirect to its home; API and RLS checks are unchanged and remain the authority.
+- The SLA policy API accepts `HH:MM` and `HH:MM:SS`, so loaded settings save unchanged. The default policy now returns Monday to Saturday in the Monday=0 numbering used everywhere else.
+- The SLA worker lists societies through the read-only `beamline_auth` role instead of the database owner.
+- Checks run: migrations applied twice, seed twice, RLS smoke, `pytest` (35 passed), `npm run typecheck`, `npm run build`, and a Playwright pass of every menu page for all seven demo roles at 1440x900 and 390x844.
+- Known gaps: SLA policy changes are not audited yet; `npm run lint` fails and is not part of CI; voice transcription is manual.

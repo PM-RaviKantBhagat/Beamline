@@ -138,3 +138,42 @@ def test_staff_can_only_notify_the_reporter_of_their_own_work():
             db.execute(text("""insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
               values(:sid,:to,'x','x','ticket','ticket',:id)"""),
               {"sid": staff["society_id"], "to": tenant["sub"], "id": ticket_id})
+
+
+def test_sla_policy_can_be_saved_exactly_as_it_was_loaded():
+    manager = sign_in("manager", "manager")
+    url = f"{API}/operations/sla-policy"
+    original = manager.get(url).json()["data"]
+    if original["updated_at"] is None:  # Nothing saved yet, so these are the defaults: Monday to Saturday.
+        assert original["business_days"] == [0, 1, 2, 3, 4, 5]
+    assert manager.put(url, json={**original, "business_start": "08:30", "business_end": "19:00"}).status_code == 200
+    loaded = manager.get(url).json()["data"]
+    assert (loaded["business_start"], loaded["business_end"]) == ("08:30:00", "19:00:00")
+    saved = manager.put(url, json=loaded)
+    assert saved.status_code == 200
+    assert saved.json()["data"]["business_start"] == "08:30:00"
+    for bad in ("9am", "25:00", "09:00:00:00", ""):
+        assert manager.put(url, json={**loaded, "business_start": bad}).status_code == 422
+    assert sign_in("owner", "resident").put(url, json=loaded).status_code == 403
+    assert manager.put(url, json=original).status_code == 200
+
+
+def test_sla_worker_escalates_once_without_the_owner_login():
+    from app import sla_worker
+    from app.auth_db import AuthSessionLocal
+
+    resident, manager = sign_in("owner", "resident"), sign_in("manager", "manager")
+    ticket_id = create_ticket(resident)
+    claims = decode_access_token(manager.cookies["beamline_session"])
+    with SessionLocal() as db:
+        set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"], role="manager")
+        db.execute(text("update tickets set response_due_at=now()-interval '1 day' where id=:id"), {"id": ticket_id})
+        db.commit()
+    assert sla_worker.run_cycle()["new_escalations"] >= 1
+    assert sla_worker.run_cycle()["new_escalations"] == 0
+    alerts = [n for n in manager.get(f"{API}/notifications").json()["data"] if n["entity_id"] == ticket_id]
+    assert [n["category"] for n in alerts] == ["sla"]
+    assert not hasattr(sla_worker, "discovery_engine")
+    for statement in ("select count(*) from tickets", "update societies set name=name"):
+        with AuthSessionLocal() as db, pytest.raises(ProgrammingError, match="permission denied"):
+            db.execute(text(statement))

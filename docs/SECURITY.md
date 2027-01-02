@@ -3,7 +3,7 @@
 ## Identity and credentials
 - Demo accounts are synthetic and use a local-only shared demo password. Never expose a demo deployment publicly with these credentials.
 - `DATABASE_URL` uses `beamline_app`, a non-owner role without RLS bypass.
-- `AUTH_DATABASE_URL` is backend-only and uses `beamline_auth`, with read access limited to users, memberships and societies. Local bootstrap grants BYPASSRLS because identity lookup must work before tenant context is established. This credential must never reach the browser.
+- `AUTH_DATABASE_URL` is backend-only and uses `beamline_auth`, with read access limited to users, memberships and societies. The SLA worker uses the same role to list active societies, and writes only through `beamline_app`. Local bootstrap grants BYPASSRLS because identity lookup must work before tenant context is established. This credential must never reach the browser.
 - `SEED_DATABASE_URL` is a local migration/seed owner connection. Do not configure it in production API runtime.
 
 ## Session revocation

@@ -47,7 +47,7 @@ export default function ResidentHome({ role }: { role: string }) {
 
   return <div className="ops-page">
     <header className="ops-top">
-      <button className="ops-back" onClick={() => navigate("/manager")}>beamline</button>
+      <button className="ops-back" onClick={() => navigate("/")}>beamline</button>
       <div className="ops-brand">Resident home <span>· {pretty(role)}</span></div>
       <button className="ops-refresh" onClick={() => void load()}><RefreshCw size={15}/> Refresh</button>
     </header>
