@@ -200,7 +200,7 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
       from society_sla_policies where society_id=:sid
     """), {"sid": claims["society_id"]}).mappings().first()
     policy = dict(policy) if policy else {
-      "timezone":"Asia/Kolkata","business_days":[1,2,3,4,5,6],"business_start":"09:00:00",
+      "timezone":"Asia/Kolkata","business_days":[0,1,2,3,4,5],"business_start":"09:00:00",
       "business_end":"18:00:00","holidays":[],
       "response_minutes_p0":60,"response_minutes_p1":240,"response_minutes_p2":480,"response_minutes_p3":1440,
       "resolution_minutes_p0":240,"resolution_minutes_p1":720,"resolution_minutes_p2":1440,"resolution_minutes_p3":4320}
@@ -517,7 +517,7 @@ def mark_notification_read(notification_id: UUID,claims: dict=Depends(current_cl
 
 class SlaPolicyInput(BaseModel):
     timezone: str = Field(default="Asia/Kolkata", min_length=3, max_length=80)
-    business_days: list[int] = Field(default_factory=lambda: [1, 2, 3, 4, 5, 6], min_length=1, max_length=7)
+    business_days: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4, 5], min_length=1, max_length=7)
     business_start: str = "09:00"
     business_end: str = "18:00"
     holidays: list[str] = Field(default_factory=list, max_length=100)
