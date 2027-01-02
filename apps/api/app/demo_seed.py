@@ -14,7 +14,8 @@ DEMO_USERS = [
     ("resident@greenwood.demo", "Aarav Resident", "owner", "A-101"),
     ("tenant@greenwood.demo", "Mira Tenant", "tenant", "A-102"),
     ("vendor@greenwood.demo", "Northstar Plumbing", "vendor", None),
-    ("vendor2@greenwood.demo", "Apex Lift Services", "vendor", None),\n    ("staff@greenwood.demo", "Greenwood Maintenance Staff", "direct_staff", None),
+    ("vendor2@greenwood.demo", "Apex Lift Services", "vendor", None),
+    ("staff@greenwood.demo", "Greenwood Maintenance Staff", "direct_staff", None),
 ]
 
 def seed() -> None:
