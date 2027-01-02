@@ -627,12 +627,13 @@ def test_vendors_only_see_and_update_their_own_assigned_work():
     assert vendor_two.get(f"{API}/tickets/{ticket_two}").status_code == 200
     assert vendor_two.get(f"{API}/tickets/{ticket_one}").status_code == 404
 
+    # Unassigned work orders are hidden by RLS, so the API returns 404 rather than disclosing them.
     assert vendor_one.post(f"{API}/work-orders/{work_two}/respond", json={
         "action": "acknowledge"
-    }).status_code == 403
+    }).status_code == 404
     assert vendor_two.post(f"{API}/work-orders/{work_one}/respond", json={
         "action": "acknowledge"
-    }).status_code == 403
+    }).status_code == 404
     assert vendor_one.post(f"{API}/work-orders/{work_one}/respond", json={
         "action": "acknowledge"
     }).status_code == 200
