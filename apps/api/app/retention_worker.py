@@ -67,30 +67,32 @@ def process_society(society_id: str, manager_user_id: str) -> dict:
                 try:
                     # Storage deletion is idempotent; on a DB failure the next cycle retries it.
                     delete_object(namespace, row["storage_key"])
-                    updated = db.execute(text(f"""
-                      update {table_name}
-                      set content_deleted_at=now()
-                      where id=cast(:file_id as uuid)
-                        and content_deleted_at is null
-                        and retention_until <= now()
-                      returning content_deleted_at
-                    """), {"file_id": row["file_id"]}).mappings().first()
-                    if not updated:
-                        continue
-                    db.execute(text("""
-                      insert into file_retention_events(
-                        society_id,file_kind,file_id,retention_until,content_deleted_at,worker_name
-                      ) values (
-                        cast(:sid as uuid),:kind,cast(:file_id as uuid),:retention_until,
-                        :content_deleted_at,'beamline-retention-worker'
-                      )
-                    """), {
-                        "sid": society_id,
-                        "kind": file_kind,
-                        "file_id": row["file_id"],
-                        "retention_until": row["retention_until"],
-                        "content_deleted_at": updated["content_deleted_at"],
-                    })
+                    # Isolate each DB mutation so one invalid row does not poison this society's cycle.
+                    with db.begin_nested():
+                        updated = db.execute(text(f"""
+                          update {table_name}
+                          set content_deleted_at=now()
+                          where id=cast(:file_id as uuid)
+                            and content_deleted_at is null
+                            and retention_until <= now()
+                          returning content_deleted_at
+                        """), {"file_id": row["file_id"]}).mappings().first()
+                        if not updated:
+                            continue
+                        db.execute(text("""
+                          insert into file_retention_events(
+                            society_id,file_kind,file_id,retention_until,content_deleted_at,worker_name
+                          ) values (
+                            cast(:sid as uuid),:kind,cast(:file_id as uuid),:retention_until,
+                            :content_deleted_at,'beamline-retention-worker'
+                          )
+                        """), {
+                            "sid": society_id,
+                            "kind": file_kind,
+                            "file_id": row["file_id"],
+                            "retention_until": row["retention_until"],
+                            "content_deleted_at": updated["content_deleted_at"],
+                        })
                     totals["deleted"] += 1
                 except Exception:
                     totals["failed"] += 1
