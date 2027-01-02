@@ -210,4 +210,7 @@ def download_voice_intake(intake_id: UUID, claims: dict = Depends(current_claims
         raise HTTPException(status_code=404, detail="Voice recording content is unavailable")
     from fastapi.responses import FileResponse
     return FileResponse(target, media_type=row["content_type"], filename=row["original_filename"],
-                        content_disposition_type="attachment")
+                        content_disposition_type="attachment", headers={
+                            "Cache-Control": "private, no-store",
+                            "X-Content-Type-Options": "nosniff",
+                        })
