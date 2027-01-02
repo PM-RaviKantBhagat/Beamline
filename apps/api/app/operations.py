@@ -492,6 +492,15 @@ def respond_work_order(work_order_id: UUID,payload: WorkOrderResponse,claims: di
           values(:sid,cast(:id as uuid),:uid,'work_order_update',:status,:message,'resident')"""),
           {"sid":claims["society_id"],"id":row["ticket_id"],"uid":claims["sub"],"status":ticket_status,
            "message":payload.completion_notes or payload.reason or f"Assignee updated work: {target}"})
+    if row["ticket_id"]:
+      reporter = db.execute(text("select reporter_user_id::text from tickets where id=cast(:id as uuid)"),
+        {"id":row["ticket_id"]}).scalar_one_or_none()
+      if reporter and reporter != claims["sub"]:
+        db.execute(text("""insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+          values(:sid,cast(:recipient as uuid),:title,:body,'work_order','work_order',:id)"""),
+          {"sid":claims["society_id"],"recipient":reporter,"title":"Work order update",
+           "body":payload.completion_notes or payload.reason or f"Assigned work is now {target.replace('_',' ')}.",
+           "id":work_order_id})
     db.commit()
     return {"data":dict(updated)}
 
