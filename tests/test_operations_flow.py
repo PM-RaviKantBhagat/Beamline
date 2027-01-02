@@ -456,3 +456,29 @@ def test_production_uploads_fail_closed_when_clamav_is_unavailable(monkeypatch):
         "file": ("complaint.wav", b"RIFFxxxxWAVE" + b"audio payload", "audio/wav")
     })
     assert voice.status_code == 503
+
+
+def test_ticket_creation_idempotency_replays_same_ticket_and_rejects_payload_changes():
+    resident = sign_in("owner", "resident")
+    body = {
+        "title": "Repeated lift vibration",
+        "description": "The lift vibrates strongly each time it travels between floors.",
+        "category": "Lift",
+        "location_scope": "flat",
+        "location_label": "Near apartment entrance",
+    }
+    headers = {"Idempotency-Key": "resident-ticket-submit-2027-0001"}
+    first = resident.post(f"{API}/tickets", json=body, headers=headers)
+    assert first.status_code == 201, first.text
+    replay = resident.post(f"{API}/tickets", json=body, headers=headers)
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["data"]["id"] == first.json()["data"]["id"]
+    assert replay.json()["data"]["ticket_number"] == first.json()["data"]["ticket_number"]
+
+    changed = {**body, "title": "Lift vibration has stopped"}
+    conflict = resident.post(f"{API}/tickets", json=changed, headers=headers)
+    assert conflict.status_code == 409
+    assert audit_actions(first.json()["data"]["id"]) == ["ticket.create"]
+
+    invalid = resident.post(f"{API}/tickets", json=body, headers={"Idempotency-Key": "bad key"})
+    assert invalid.status_code == 422
