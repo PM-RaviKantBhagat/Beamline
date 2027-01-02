@@ -244,7 +244,7 @@ def list_assignees(claims: dict = Depends(current_claims), db: Session = Depends
     """), {"sid": claims["society_id"]}).mappings().all()
     vendors = db.execute(text("""
       select id::text id, name, category, 'vendor'::text kind
-      from vendors where society_id=:sid and status='active'
+      from vendors where society_id=:sid and status='active' and user_id is not null
       order by name
     """), {"sid": claims["society_id"]}).mappings().all()
     return {"data": {"staff": [dict(x) for x in staff], "vendors": [dict(x) for x in vendors]}}
@@ -418,6 +418,8 @@ def respond_work_order(work_order_id: UUID,payload: WorkOrderResponse,claims: di
           {"vid":row["vendor_id"],"uid":claims["sub"]}).first() if row["vendor_id"] else None
         if not vendor_match: raise HTTPException(403,"This work order is not assigned to you")
     target=allowed[payload.action]
+    if not can_transition_work_order(row["status"], target):
+        raise HTTPException(409, "This work-order status transition is not allowed")
     if payload.action=="decline" and not payload.reason: raise HTTPException(422,"A reason is required to decline")
     if payload.action=="complete" and not payload.completion_notes: raise HTTPException(422,"Completion notes are required")
     updated=db.execute(text("""
