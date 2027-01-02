@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -36,6 +37,37 @@ TRANSITIONS = {
     "reopened": {"triaged", "assigned"},
     "cancelled": set(),
 }
+
+def add_business_minutes(start: datetime, minutes: int, timezone_name: str,
+                        business_days: list[int], business_start: str, business_end: str,
+                        holidays: list) -> datetime:
+    zone = ZoneInfo(timezone_name)
+    current = start.astimezone(zone)
+    start_hour, start_minute = map(int, str(business_start)[:5].split(":"))
+    end_hour, end_minute = map(int, str(business_end)[:5].split(":"))
+    opening = datetime.min.replace(hour=start_hour, minute=start_minute).time()
+    closing = datetime.min.replace(hour=end_hour, minute=end_minute).time()
+    holiday_set = {str(day)[:10] for day in holidays}
+    remaining = minutes
+    while remaining > 0:
+        day_key = current.date().isoformat()
+        if current.weekday() not in business_days or day_key in holiday_set:
+            current = datetime.combine(current.date() + timedelta(days=1), opening, zone)
+            continue
+        if current.time() < opening:
+            current = datetime.combine(current.date(), opening, zone)
+        if current.time() >= closing:
+            current = datetime.combine(current.date() + timedelta(days=1), opening, zone)
+            continue
+        close_at = datetime.combine(current.date(), closing, zone)
+        available = int((close_at - current).total_seconds() // 60)
+        consumed = min(remaining, available)
+        current += timedelta(minutes=consumed)
+        remaining -= consumed
+        if remaining > 0:
+            current = datetime.combine(current.date() + timedelta(days=1), opening, zone)
+    return current.astimezone(timezone.utc)
+
 
 def scoped(db: Session, claims: dict):
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
@@ -161,7 +193,21 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
     flat_id = payload.flat_id or claims.get("flat_id")
     if payload.location_scope == "flat" and not flat_id: raise HTTPException(422,"A flat is required for an inside-flat request")
     now = datetime.now(timezone.utc)
-    hours = {"P0":2,"P1":12,"P2":24,"P3":72}[payload.priority]
+    policy = db.execute(text("""
+      select timezone,business_days,business_start::text,business_end::text,holidays,
+       response_minutes_p0,response_minutes_p1,response_minutes_p2,response_minutes_p3,
+       resolution_minutes_p0,resolution_minutes_p1,resolution_minutes_p2,resolution_minutes_p3
+      from society_sla_policies where society_id=:sid
+    """), {"sid": claims["society_id"]}).mappings().first()
+    policy = dict(policy) if policy else {
+      "timezone":"Asia/Kolkata","business_days":[1,2,3,4,5,6],"business_start":"09:00:00",
+      "business_end":"18:00:00","holidays":[],
+      "response_minutes_p0":60,"response_minutes_p1":240,"response_minutes_p2":480,"response_minutes_p3":1440,
+      "resolution_minutes_p0":240,"resolution_minutes_p1":720,"resolution_minutes_p2":1440,"resolution_minutes_p3":4320}
+    response_due = add_business_minutes(now, policy["response_minutes_"+payload.priority.lower()],
+      policy["timezone"], policy["business_days"], policy["business_start"], policy["business_end"], policy["holidays"])
+    resolution_due = add_business_minutes(now, policy["resolution_minutes_"+payload.priority.lower()],
+      policy["timezone"], policy["business_days"], policy["business_start"], policy["business_end"], policy["holidays"])
     ticket = db.execute(text("""
       insert into tickets(society_id,flat_id,reporter_user_id,category,title,description,location_scope,location_label,
        priority,source_channel,response_due_at,resolution_due_at)
@@ -169,8 +215,8 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
       returning id::text,ticket_number,title,status,priority,response_due_at,resolution_due_at,created_at
     """), {"sid":claims["society_id"],"flat":flat_id,"uid":claims["sub"],"category":payload.category,
       "title":payload.title,"description":payload.description,"scope":payload.location_scope,"location":payload.location_label,
-      "priority":payload.priority,"source":payload.source_channel,"response_due":now+timedelta(hours=1 if payload.priority=="P0" else 4),
-      "resolution_due":now+timedelta(hours=hours)}).mappings().one()
+      "priority":payload.priority,"source":payload.source_channel,"response_due":response_due,
+      "resolution_due":resolution_due}).mappings().one()
     db.execute(text("""insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,to_status,message,visibility)
       values(:sid,cast(:tid as uuid),:uid,'created','new','Complaint submitted','resident')"""),
       {"sid":claims["society_id"],"tid":ticket["id"],"uid":claims["sub"]})
