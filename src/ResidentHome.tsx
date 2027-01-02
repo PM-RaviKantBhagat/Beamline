@@ -55,7 +55,7 @@ export default function ResidentHome({ role }: { role: string }) {
       <div className="ops-heading">
         <div><div className="eyebrow">YOUR SOCIETY · RESIDENT SERVICES</div><h1>Your requests, in one place.</h1>
           <p>Raise an issue, follow its progress and read updates from your society team.</p></div>
-        <button className="ops-primary" onClick={() => navigate("/tickets?new=1")}><Plus size={16}/> Raise a request</button>
+        <button className="ops-primary" onClick={() => navigate("/tickets")}><Plus size={16}/> Raise a request</button>
       </div>
       {error && <div className="ops-error"><AlertCircle size={16}/>{error}</div>}
       <div className="ops-summary">
@@ -66,13 +66,13 @@ export default function ResidentHome({ role }: { role: string }) {
       </div>
       <div className="timeline-head"><h2>Recent requests</h2><span>Only requests visible to your account</span></div>
       {loading ? <div className="ops-empty">Loading your requests…</div> : tickets.length === 0
-        ? <section className="panel ops-empty"><ClipboardList size={26}/><b>No requests yet</b><span>When you raise a complaint, its progress will appear here.</span><button className="ops-primary" onClick={() => navigate("/tickets?new=1")}>Raise your first request</button></section>
+        ? <section className="panel ops-empty"><ClipboardList size={26}/><b>No requests yet</b><span>When you raise a complaint, its progress will appear here.</span><button className="ops-primary" onClick={() => navigate("/tickets")}>Raise your first request</button></section>
         : <div className="work-grid">{tickets.map(t => <section className="panel" key={t.id} style={{padding:22,display:"grid",gap:12}}>
           <div className="detail-top"><div><span className="ticket-id">BL-{String(t.ticket_number).padStart(4,"0")}</span><span className="ticket-state">{pretty(t.status)}</span><h2>{t.title}</h2></div></div>
           <p>{t.description}</p>
           <div className="sla-grid"><div><small>Category</small><b>{t.category}</b></div><div><small>Priority</small><b>{t.priority}</b></div><div><small>Reported</small><b>{date(t.created_at)}</b></div><div><small>Target resolution</small><b>{date(t.resolution_due_at)}</b></div></div>
           {t.resident_visible_update && <div className="resident-update"><b>Latest society update</b><p>{t.resident_visible_update}</p></div>}
-          <div className="action-buttons"><button onClick={() => navigate("/tickets?ticket="+t.id)}>View request & timeline <ArrowRight size={15}/></button></div>
+          <div className="action-buttons"><button onClick={() => navigate("/tickets")}>View request & timeline <ArrowRight size={15}/></button></div>
         </section>)}</div>}
     </main>
   </div>;
