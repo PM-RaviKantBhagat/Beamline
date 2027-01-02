@@ -44,7 +44,7 @@ All endpoints below require the secure `beamline_session` cookie and a verified 
 | POST | `/api/v1/tasks` | Create a planner task (manager roles) |
 | PATCH | `/api/v1/tasks/{task_id}` | Update an authorized task state |
 | GET | `/api/v1/activity` | Role-scoped activity timeline |
-| GET | `/api/v1/notifications` | Current user's notifications |\n| POST | `/api/v1/voice-intakes` | Upload an audio complaint (25 MB maximum) |\n| GET | `/api/v1/voice-intakes` | List voice intakes visible to the current user |\n| PUT | `/api/v1/voice-intakes/{intake_id}/transcript` | Save/review the complaint transcript |\n| POST | `/api/v1/voice-intakes/{intake_id}/ticket` | Convert a reviewed voice intake into a ticket |
+| GET | `/api/v1/notifications` | Current user's notifications |\n| POST | `/api/v1/voice-intakes` | Upload an audio complaint (25 MB maximum) |\n| GET | `/api/v1/voice-intakes` | List voice intakes visible to the current user |\n| GET | `/api/v1/tickets/{ticket_id}/similar` | Find potential repeat issues by category and title similarity (manager roles) |\n| GET | `/api/v1/incidents` | List grouped incidents (manager roles) |\n| POST | `/api/v1/incidents` | Group two or more tickets into an incident (manager roles) |\n| PATCH | `/api/v1/incidents/{incident_id}` | Update incident status and summary (manager roles) |\n| PUT | `/api/v1/voice-intakes/{intake_id}/transcript` | Save/review the complaint transcript |\n| POST | `/api/v1/voice-intakes/{intake_id}/ticket` | Convert a reviewed voice intake into a ticket |
 | POST | `/api/v1/notifications/{notification_id}/read` | Mark an owned notification read |
 | POST | `/api/v1/notifications/{notification_id}/read` | Mark an owned notification read |
 
