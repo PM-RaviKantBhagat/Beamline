@@ -126,13 +126,13 @@ def test_malware_scanner_accepts_clean_and_rejects_infected_results(monkeypatch)
     monkeypatch.setenv("CLAMAV_HOST", "clamav.test")
     monkeypatch.setenv("CLAMAV_PORT", "3310")
 
-    clean_client = FakeClamAV(b"stream: OK\\0")
+    clean_client = FakeClamAV(b"stream: OK\0")
     monkeypatch.setattr(malware.socket, "create_connection", lambda *_a, **_k: clean_client)
     assert malware.scan_upload(b"safe content") == "clean"
-    assert clean_client.sent.startswith(b"zINSTREAM\\0")
-    assert clean_client.sent.endswith(b"\\0\\0\\0\\0")
+    assert clean_client.sent.startswith(b"zINSTREAM\0")
+    assert clean_client.sent.endswith(b"\0\0\0\0")
 
-    infected_client = FakeClamAV(b"stream: Eicar-Test-Signature FOUND\\0")
+    infected_client = FakeClamAV(b"stream: Eicar-Test-Signature FOUND\0")
     monkeypatch.setattr(malware.socket, "create_connection", lambda *_a, **_k: infected_client)
     with pytest.raises(malware.MalwareDetected):
         malware.scan_upload(b"infected content")
