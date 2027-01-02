@@ -38,6 +38,7 @@
 - Binary objects can use a private S3-compatible bucket with server-side encryption. Public bucket access must remain blocked; credentials are server-only. Download responses use private no-store cache headers, RFC 5987 filenames and `X-Content-Type-Options: nosniff`. API routes are excluded from service-worker caching.
 - Voice audio is sent to the configured transcription provider only when the resident explicitly opts in for that upload. The consent timestamp is persisted. Transcripts are untrusted drafts and require human review before ticket creation.
 - Offline complaint drafts are stored in browser IndexedDB without encryption at rest. The app restores only a local-only complaint workspace from tab-scoped session metadata while offline; the cached role never authorizes server API requests. Avoid using offline drafts on shared or untrusted devices.
+- Binary retention is opt-in and configured with explicit whole-day values. Expiry removes file content but retains upload metadata and a retention event; NULL deadlines are never purged.
 
 ## Current gaps
 - Provider infrastructure is not provisioned by this repository: production S3 bucket/credentials, ClamAV daemon, OpenAI API key, external alerting and orchestration-level remediation must be configured and tested.
