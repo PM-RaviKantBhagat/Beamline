@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from .audit import write_audit
 from .db import get_db, set_request_context
 from .main import current_claims
 
@@ -153,9 +154,9 @@ def list_tickets(status_filter: str | None = None, claims: dict = Depends(curren
       select t.id::text,t.ticket_number,t.title,t.description,t.category,t.priority,t.status,t.location_scope,
        t.location_label,t.flat_id::text,t.reporter_user_id::text,t.assignee_user_id::text,t.vendor_id::text,
        t.response_due_at,t.resolution_due_at,t.expected_completion_at,t.resident_visible_update,t.created_at,t.updated_at,
-       u.display_name reporter_name
-      from tickets t join users u on u.id=t.reporter_user_id
-      where t.society_id=:sid and (:state is null or t.status=:state)
+       coalesce(u.display_name,'Resident') reporter_name
+      from tickets t left join users u on u.id=t.reporter_user_id
+      where t.society_id=:sid and (cast(:state as text) is null or t.status=cast(:state as text))
       order by case t.priority when 'P0' then 0 when 'P1' then 1 when 'P2' then 2 else 3 end,t.created_at desc
       limit 100
     """), {"sid": claims["society_id"], "state": status_filter}).mappings().all()
@@ -166,13 +167,16 @@ def ticket_detail(ticket_id: UUID, claims: dict = Depends(current_claims), db: S
     scoped(db, claims)
     ticket = db.execute(text("""
       select t.*,t.id::text id,t.flat_id::text flat_id,t.reporter_user_id::text reporter_user_id,
-       t.assignee_user_id::text assignee_user_id,t.vendor_id::text vendor_id,u.display_name reporter_name
-      from tickets t join users u on u.id=t.reporter_user_id where t.id=:id
+       t.assignee_user_id::text assignee_user_id,t.vendor_id::text vendor_id,coalesce(u.display_name,'Resident') reporter_name
+      from tickets t left join users u on u.id=t.reporter_user_id where t.id=:id
     """), {"id":ticket_id}).mappings().first()
     if not ticket: raise HTTPException(404,"Ticket not found")
+    # RLS hides other members' user rows from residents and vendors. Keep the event and fall back
+    # to a generic label instead of dropping it or exposing the person's name.
     events = db.execute(text("""
-      select e.id::text,e.event_type,e.from_status,e.to_status,e.message,e.visibility,e.created_at,u.display_name actor_name
-      from ticket_events e join users u on u.id=e.actor_user_id where e.ticket_id=:id order by e.created_at
+      select e.id::text,e.event_type,e.from_status,e.to_status,e.message,e.visibility,e.created_at,
+       coalesce(u.display_name,case when e.actor_user_id=t.reporter_user_id then 'Resident' else 'Society team' end) actor_name
+      from ticket_events e join tickets t on t.id=e.ticket_id left join users u on u.id=e.actor_user_id where e.ticket_id=:id order by e.created_at
     """), {"id":ticket_id}).mappings().all()
     work_orders = db.execute(text("""
       select w.id::text,w.status,w.instructions,w.due_at,w.eta_at,w.completion_notes,
@@ -223,6 +227,8 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
     db.execute(text("""insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary,visibility)
       values(:sid,:uid,'ticket',cast(:tid as uuid),'created',:summary,'resident')"""),
       {"sid":claims["society_id"],"uid":claims["sub"],"tid":ticket["id"],"summary":f"Ticket #{ticket['ticket_number']} created: {payload.title}"})
+    write_audit(db, claims, action="ticket.create", entity_type="ticket", entity_id=ticket["id"],
+                after={"status": ticket["status"], "priority": ticket["priority"]})
     db.commit()
     return {"data":dict(ticket)}
 
@@ -253,7 +259,10 @@ def transition_ticket(ticket_id: UUID, payload: TransitionInput, claims: dict = 
     )):
         raise HTTPException(403,"You are not allowed to change this ticket")
     if target=="reopened" and not payload.reason: raise HTTPException(422,"A reopen reason is required")
-    visibility = "resident" if payload.resident_update else "internal"
+    # The reporter always sees the status change. A staff-entered reason is internal unless it was
+    # also sent as the resident update; the reporter's own reopen reason is theirs to see.
+    by_reporter = ticket["reporter_user_id"] == claims["sub"]
+    public_message = payload.resident_update or (payload.reason if by_reporter else None) or f"Status changed to {target.replace('_',' ')}"
     updated = db.execute(text("""
       update tickets set status=:status,updated_at=now(),
        closed_at=case when :status='closed' then now() when :status='reopened' then null else closed_at end,
@@ -262,12 +271,18 @@ def transition_ticket(ticket_id: UUID, payload: TransitionInput, claims: dict = 
       where id=:id returning id::text,ticket_number,status,updated_at,closed_at
     """),{"status":target,"reason":payload.reason,"resident_update":payload.resident_update,"id":ticket_id}).mappings().one()
     db.execute(text("""insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,from_status,to_status,message,visibility)
-      values(:sid,:id,:uid,'status_changed',:old,:new,:message,:visibility)"""),
+      values(:sid,:id,:uid,'status_changed',:old,:new,:message,'resident')"""),
       {"sid":claims["society_id"],"id":ticket_id,"uid":claims["sub"],"old":ticket["status"],"new":target,
-       "message":payload.reason or payload.resident_update or f"Status changed to {target}","visibility":visibility})
+       "message":public_message})
+    if payload.reason and payload.reason != public_message:
+      db.execute(text("""insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,message,visibility)
+        values(:sid,:id,:uid,'internal_note',:message,'internal')"""),
+        {"sid":claims["society_id"],"id":ticket_id,"uid":claims["sub"],"message":payload.reason})
     db.execute(text("""insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary,visibility)
-      values(:sid,:uid,'ticket',:id,'status_changed',:summary,:visibility)"""),
-      {"sid":claims["society_id"],"uid":claims["sub"],"id":ticket_id,"summary":f"Ticket #{updated['ticket_number']} moved to {target}","visibility":visibility})
+      values(:sid,:uid,'ticket',:id,'status_changed',:summary,'resident')"""),
+      {"sid":claims["society_id"],"uid":claims["sub"],"id":ticket_id,"summary":f"Ticket #{updated['ticket_number']} moved to {target}"})
+    write_audit(db, claims, action="ticket.transition", entity_type="ticket", entity_id=ticket_id,
+                before={"status": ticket["status"]}, after={"status": target})
     if ticket["reporter_user_id"] != claims["sub"]:
       db.execute(text("""insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
        values(:sid,cast(:recipient as uuid),:title,:body,'ticket','ticket',:id)"""),
@@ -341,6 +356,10 @@ def assign_ticket(ticket_id: UUID, payload: AssignInput, claims: dict = Depends(
     db.execute(text("""insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary)
       values(:sid,:uid,'ticket',:id,'assigned',:summary)"""),
       {"sid":claims["society_id"],"uid":claims["sub"],"id":ticket_id,"summary":f"Work order created for ticket #{ticket['ticket_number']}"})
+    write_audit(db, claims, action="ticket.assign", entity_type="ticket", entity_id=ticket_id,
+                before={"status": ticket["status"]},
+                after={"status": "assigned", "work_order_id": order["id"], "vendor_id": payload.vendor_id,
+                       "assignee_user_id": payload.assignee_user_id})
     db.commit()
     return {"data":{"ticket":dict(updated),"work_order":dict(order)}}
 
@@ -386,6 +405,8 @@ def verify_work_order(work_order_id: UUID, claims: dict = Depends(current_claims
       insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary)
       values(:sid,:uid,'work_order',:id,'verified','Manager verified completed work')
     """), {"sid": claims["society_id"], "uid": claims["sub"], "id": work_order_id})
+    write_audit(db, claims, action="work_order.verify", entity_type="work_order", entity_id=work_order_id,
+                before={"status": order["status"]}, after={"status": "verified"})
     db.commit()
     return {"data": {"id": str(work_order_id), "status": "verified"}}
 
@@ -411,6 +432,8 @@ def create_task(payload: TaskCreate, claims: dict = Depends(current_claims), db:
     db.execute(text("""insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary)
       values(:sid,:uid,'task',cast(:id as uuid),'created',:summary)"""),
       {"sid":claims["society_id"],"uid":claims["sub"],"id":row["id"],"summary":f"Task created: {payload.title}"})
+    write_audit(db, claims, action="task.create", entity_type="task", entity_id=row["id"],
+                after={"status": row["status"], "priority": row["priority"], "assigned_to": row["assigned_to"]})
     db.commit()
     return {"data":dict(row)}
 
@@ -422,6 +445,7 @@ def update_task(task_id: UUID,payload: TaskUpdate,claims: dict=Depends(current_c
       updated_at=now() where id=:id returning id::text,title,status,completed_at"""),
       {"status":payload.status,"id":task_id}).mappings().first()
     if not row: raise HTTPException(404,"Task not found")
+    write_audit(db, claims, action="task.update", entity_type="task", entity_id=task_id, after={"status": row["status"]})
     db.commit()
     return {"data":dict(row)}
 
@@ -501,6 +525,8 @@ def respond_work_order(work_order_id: UUID,payload: WorkOrderResponse,claims: di
           {"sid":claims["society_id"],"recipient":reporter,"title":"Work order update",
            "body":payload.completion_notes or payload.reason or f"Assigned work is now {target.replace('_',' ')}.",
            "id":work_order_id})
+    write_audit(db, claims, action=f"work_order.{payload.action}", entity_type="work_order", entity_id=work_order_id,
+                before={"status": row["status"]}, after={"status": target})
     db.commit()
     return {"data":dict(updated)}
 

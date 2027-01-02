@@ -1,0 +1,140 @@
+"""End-to-end API tests against the seeded database, through real login and RLS."""
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
+
+from app.db import SessionLocal, set_request_context
+from app.main import app
+from app.security import decode_access_token
+
+API = "/api/v1"
+
+
+def sign_in(role: str, email: str) -> TestClient:
+    client = TestClient(app)
+    response = client.post(f"{API}/auth/login", json={
+        "email": f"{email}@greenwood.demo", "password": "GreenwoodDemo!2026", "role": role})
+    assert response.status_code == 200
+    return client
+
+
+def audit_actions(entity_id: str) -> list[str]:
+    manager = decode_access_token(sign_in("manager", "manager").cookies["beamline_session"])
+    with SessionLocal() as db:
+        set_request_context(db, user_id=manager["sub"], society_id=manager["society_id"], role="manager")
+        return list(db.execute(text("select action from audit_logs where entity_id=:id order by created_at"),
+                               {"id": entity_id}).scalars())
+
+
+def create_ticket(resident: TestClient) -> str:
+    response = resident.post(f"{API}/tickets", json={
+        "title": "Kitchen sink leak", "description": "Water leaking under the sink", "category": "Plumbing"})
+    assert response.status_code == 201
+    return response.json()["data"]["id"]
+
+
+def test_ticket_list_works_for_every_role_and_is_scoped():
+    ticket_id = create_ticket(sign_in("owner", "resident"))
+    sees_ticket = {}
+    for role, email in [("manager", "manager"), ("secretary", "secretary"), ("treasurer", "treasurer"),
+                        ("owner", "resident"), ("tenant", "tenant"), ("vendor", "vendor"), ("direct_staff", "staff")]:
+        response = sign_in(role, email).get(f"{API}/tickets")
+        assert response.status_code == 200, role
+        sees_ticket[role] = ticket_id in {t["id"] for t in response.json()["data"]}
+    assert sees_ticket == {"manager": True, "secretary": True, "treasurer": False, "owner": True,
+                           "tenant": False, "vendor": False, "direct_staff": False}
+
+
+def test_ticket_list_status_filter():
+    resident = sign_in("owner", "resident")
+    ticket_id = create_ticket(resident)
+    new = resident.get(f"{API}/tickets", params={"status_filter": "new"}).json()["data"]
+    assert ticket_id in {t["id"] for t in new}
+    assert {t["status"] for t in new} == {"new"}
+    closed = resident.get(f"{API}/tickets", params={"status_filter": "closed"}).json()["data"]
+    assert ticket_id not in {t["id"] for t in closed}
+
+
+def test_complaint_to_resolution_timeline_visibility_and_audit():
+    resident, manager, staff = sign_in("owner", "resident"), sign_in("manager", "manager"), sign_in("direct_staff", "staff")
+    ticket_id = create_ticket(resident)
+    ticket = f"{API}/tickets/{ticket_id}"
+    assert manager.post(f"{ticket}/transition", json={
+        "to_status": "triaged", "reason": "Flat has unpaid dues", "resident_update": "We are arranging a plumber"}).status_code == 200
+    staff_id = manager.get(f"{API}/operations/assignees").json()["data"]["staff"][0]["id"]
+    assigned = manager.post(f"{ticket}/assign", json={"assignee_user_id": staff_id, "instructions": "Fix the leak"})
+    assert assigned.status_code == 201
+    work_order_id = assigned.json()["data"]["work_order"]["id"]
+
+    # The assignee can open the ticket although the reporter's user row is hidden from them.
+    detail = staff.get(ticket)
+    assert detail.status_code == 200
+    assert detail.json()["data"]["ticket"]["reporter_name"] == "Resident"
+    assert ticket_id in {t["id"] for t in staff.get(f"{API}/tickets").json()["data"]}
+
+    for body in ({"action": "acknowledge"}, {"action": "start"}, {"action": "complete", "completion_notes": "Washer replaced"}):
+        assert staff.post(f"{API}/work-orders/{work_order_id}/respond", json=body).status_code == 200
+    updates = [n for n in resident.get(f"{API}/notifications").json()["data"] if n["entity_id"] == work_order_id]
+    assert len(updates) == 3
+    assert manager.post(f"{API}/work-orders/{work_order_id}/verify").status_code == 200
+    assert resident.post(f"{ticket}/transition", json={"to_status": "reopened", "reason": "Still leaking"}).status_code == 200
+
+    events = resident.get(ticket).json()["data"]["events"]
+    assert [e["to_status"] for e in events] == [
+        "new", "triaged", "assigned", "acknowledged", "in_progress", "resolved_pending_confirmation", "closed", "reopened"]
+    assert events[1]["message"] == "We are arranging a plumber"
+    assert events[1]["actor_name"] == "Society team"
+    assert events[-1]["message"] == "Still leaking"
+    assert "unpaid dues" not in resident.get(ticket).text
+    assert "unpaid dues" in manager.get(ticket).text
+    assert sign_in("tenant", "tenant").get(ticket).status_code == 404
+
+    assert audit_actions(ticket_id) == ["ticket.create", "ticket.transition", "ticket.assign", "ticket.transition"]
+    assert audit_actions(work_order_id) == [
+        "work_order.acknowledge", "work_order.start", "work_order.complete", "work_order.verify"]
+
+
+def test_logout_revokes_a_copied_token_and_is_audited():
+    resident = sign_in("owner", "resident")
+    other_session = sign_in("owner", "resident")
+    token = resident.cookies["beamline_session"]
+    copied = {"Authorization": f"Bearer {token}"}
+    assert TestClient(app).get(f"{API}/auth/me", headers=copied).status_code == 200
+    assert resident.post(f"{API}/auth/logout").status_code == 200
+    for path in ("/auth/me", "/tickets"):
+        assert TestClient(app).get(f"{API}{path}", headers=copied).status_code == 401
+    assert resident.post(f"{API}/auth/logout").status_code == 200
+    assert TestClient(app).post(f"{API}/auth/logout", headers=copied).status_code == 200
+    assert other_session.get(f"{API}/auth/me").status_code == 200
+    assert audit_actions(decode_access_token(token)["jti"]) == ["auth.login", "auth.logout"]
+
+
+def test_rejected_change_is_not_audited():
+    resident = sign_in("owner", "resident")
+    ticket_id = create_ticket(resident)
+    assert resident.post(f"{API}/tickets/{ticket_id}/transition", json={"to_status": "triaged"}).status_code == 403
+    assert audit_actions(ticket_id) == ["ticket.create"]
+
+
+def test_audit_log_is_hidden_from_residents():
+    claims = decode_access_token(sign_in("owner", "resident").cookies["beamline_session"])
+    with SessionLocal() as db:
+        set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"], role="owner", flat_id=claims["flat_id"])
+        assert db.execute(text("select count(*) from audit_logs")).scalar_one() == 0
+
+
+def test_staff_can_only_notify_the_reporter_of_their_own_work():
+    manager = sign_in("manager", "manager")
+    staff = decode_access_token(sign_in("direct_staff", "staff").cookies["beamline_session"])
+    tenant = decode_access_token(sign_in("tenant", "tenant").cookies["beamline_session"])
+    ticket_id = create_ticket(sign_in("owner", "resident"))
+    assert manager.post(f"{API}/tickets/{ticket_id}/transition", json={"to_status": "triaged"}).status_code == 200
+    assert manager.post(f"{API}/tickets/{ticket_id}/assign", json={
+        "assignee_user_id": staff["sub"], "instructions": "Fix the leak"}).status_code == 201
+    with SessionLocal() as db:
+        set_request_context(db, user_id=staff["sub"], society_id=staff["society_id"], role="direct_staff")
+        with pytest.raises(ProgrammingError, match="row-level security"):
+            db.execute(text("""insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+              values(:sid,:to,'x','x','ticket','ticket',:id)"""),
+              {"sid": staff["society_id"], "to": tenant["sub"], "id": ticket_id})

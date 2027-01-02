@@ -8,6 +8,7 @@
 
 ## Platform integrity
 - `audit_logs`: actor, action, target, metadata and timestamp.
+- `revoked_sessions`: session ids cancelled by logout.
 - `idempotency_keys`: tenant-scoped idempotent mutation registry.
 - `ledger_entries`: immutable debit/credit entries with BIGINT paise amounts.
 

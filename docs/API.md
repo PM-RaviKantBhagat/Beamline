@@ -8,6 +8,7 @@ Base path: `/api/v1`. OpenAPI is served at `/api/v1/openapi.json`.
 | GET | `/health` | Liveness |
 | GET | `/ready` | Database readiness |
 | POST | `/api/v1/auth/login` | Authenticate with email, password and selected role |
+| POST | `/api/v1/auth/logout` | Revoke the current session server-side and clear the cookie |
 | GET | `/api/v1/auth/me` | Revalidate current identity and membership |
 | GET | `/api/v1/context` | Return verified tenant context |
 | GET | `/api/v1/society/overview` | Return RLS-scoped society hierarchy counts |
