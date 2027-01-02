@@ -242,7 +242,7 @@ def test_voice_intake_review_conversion_and_recording_access():
     assert recording.content.startswith(b"RIFF")
     assert recording.headers["cache-control"] == "private, no-store"
     assert recording.headers["x-content-type-options"] == "nosniff"
-    assert "filename*=UTF-8''sink-leak.wav" in recording.headers["content-disposition"]
+    assert "inline; filename*=UTF-8''sink-leak.wav" in recording.headers["content-disposition"]
 
     transcript = resident.put(f"{API}/voice-intakes/{intake_id}/transcript", json={
         "transcript": "Water is leaking continuously below the kitchen sink."
