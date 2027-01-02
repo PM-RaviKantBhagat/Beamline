@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .db import get_db, set_request_context
 from .main import current_claims
+from .object_storage import delete_object, load_object, store_object
 from .operations import TicketCreate, create_ticket
 
 router = APIRouter(prefix="/api/v1", tags=["voice-intake"])
@@ -82,9 +83,7 @@ async def create_voice_intake(file: UploadFile = File(...),
     if not matches_audio_signature(content_type, data):
         raise HTTPException(status_code=415, detail="The file contents do not match a supported audio format")
     key = uuid4().hex
-    target = voice_path(key)
-    VOICE_DIR.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
+    store_object("voice", key, data, content_type)
     try:
         row = db.execute(text("""
           insert into voice_intakes(society_id,submitted_by,storage_key,original_filename,
@@ -98,7 +97,7 @@ async def create_voice_intake(file: UploadFile = File(...),
         db.commit()
     except Exception:
         db.rollback()
-        target.unlink(missing_ok=True)
+        delete_object("voice", key)
         raise
     return {"data":dict(row), "meta":{"transcription":"manual transcript entry is available; automatic speech recognition provider is not configured"}}
 
@@ -208,7 +207,7 @@ def download_voice_intake(intake_id: UUID, claims: dict = Depends(current_claims
     target = voice_path(row["storage_key"])
     if not target.is_file():
         raise HTTPException(status_code=404, detail="Voice recording content is unavailable")
-    from fastapi.responses import FileResponse
+    from fastapi.responses import Response
     return FileResponse(target, media_type=row["content_type"], filename=row["original_filename"],
                         content_disposition_type="attachment", headers={
                             "Cache-Control": "private, no-store",
