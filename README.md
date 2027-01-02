@@ -53,9 +53,16 @@ cd apps/api
 python -m venv .venv
 # Activate the virtual environment, then:
 pip install -r requirements.txt
-# Configure DATABASE_URL, AUTH_DATABASE_URL, SEED_DATABASE_URL and JWT_SECRET.
-python -m app.demo_seed
+# Configure DATABASE_URL, AUTH_DATABASE_URL and JWT_SECRET for the API.
+# Supply the owner URL only to the one-shot local seed command, never to API runtime.
+SEED_DATABASE_URL="postgresql+psycopg://beamline_owner:local-owner-password@localhost:5432/beamline" python -m app.demo_seed
 uvicorn app.main:app --reload
+```
+
+### One-shot demo seed with Docker Compose
+The API container does not receive the database-owner credential. For a local seed, run it only for this command:
+```bash
+docker compose run --rm -e SEED_DATABASE_URL=postgresql+psycopg://beamline_owner:local-owner-password@db:5432/beamline api python -m app.demo_seed
 ```
 
 ### 4. Start the frontend
