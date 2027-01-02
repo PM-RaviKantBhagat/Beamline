@@ -137,7 +137,7 @@ def create_incident(payload: IncidentCreate, claims: dict = Depends(current_clai
         db.execute(text("""
           insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,message,visibility,metadata)
           values(:sid,cast(:ticket as uuid),:uid,'incident_linked',:message,'internal',
-                 jsonb_build_object('incident_id',:incident))
+                 jsonb_build_object('incident_id',cast(:incident as uuid)))
         """), {"sid":claims["society_id"],"ticket":ticket["id"],"uid":claims["sub"],
                "incident":incident["id"],"message":"Linked to incident: "+payload.title})
     write_audit(db, claims, action="incident.create", entity_type="incident", entity_id=incident["id"],
