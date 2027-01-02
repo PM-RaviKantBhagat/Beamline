@@ -23,7 +23,13 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     return Settings()
 
-settings = get_settings()
+def validate_runtime_settings(value: Settings) -> None:
+    if value.app_env.lower() == "production" and value.seed_database_url.strip():
+        raise RuntimeError(
+            "SEED_DATABASE_URL must not be configured in the production API runtime. "
+            "Run one-shot seed/migrations separately."
+        )
 
-if settings.app_env.lower() == "production" and settings.seed_database_url.strip():
-    raise RuntimeError("SEED_DATABASE_URL must not be configured in the production API runtime. Run one-shot seed/migrations separately.")
+
+settings = get_settings()
+validate_runtime_settings(settings)
