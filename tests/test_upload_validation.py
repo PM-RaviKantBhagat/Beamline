@@ -148,3 +148,24 @@ def test_speech_to_text_normalizes_only_provider_supported_file_extensions():
         provider_filename("voice.aac", "audio/aac")
     with pytest.raises(SpeechToTextUnavailable, match="not supported"):
         provider_filename("voice-recording", "audio/aac")
+
+
+def test_retention_deadline_is_opt_in_and_validated(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import pytest
+    from app.retention_policy import RetentionConfigurationError, retention_deadline
+
+    monkeypatch.delenv("BEAMLINE_ATTACHMENT_RETENTION_DAYS", raising=False)
+    assert retention_deadline("BEAMLINE_ATTACHMENT_RETENTION_DAYS") is None
+
+    monkeypatch.setenv("BEAMLINE_ATTACHMENT_RETENTION_DAYS", "30")
+    now = datetime(2027, 1, 2, tzinfo=timezone.utc)
+    assert retention_deadline("BEAMLINE_ATTACHMENT_RETENTION_DAYS", now=now) == now + timedelta(days=30)
+
+    monkeypatch.setenv("BEAMLINE_ATTACHMENT_RETENTION_DAYS", "0")
+    with pytest.raises(RetentionConfigurationError):
+        retention_deadline("BEAMLINE_ATTACHMENT_RETENTION_DAYS")
+
+    monkeypatch.setenv("BEAMLINE_ATTACHMENT_RETENTION_DAYS", "thirty")
+    with pytest.raises(RetentionConfigurationError):
+        retention_deadline("BEAMLINE_ATTACHMENT_RETENTION_DAYS")
