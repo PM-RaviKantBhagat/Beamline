@@ -4,8 +4,8 @@ import { useNavigate } from "react-router-dom";
 import { api } from "./lib/api";
 
 type Policy={timezone:string;business_days:number[];business_start:string;business_end:string;holidays:string[];response_minutes_p0:number;response_minutes_p1:number;response_minutes_p2:number;response_minutes_p3:number;resolution_minutes_p0:number;resolution_minutes_p1:number;resolution_minutes_p2:number;resolution_minutes_p3:number;escalation_minutes:number};
-const defaults:Policy={timezone:"Asia/Kolkata",business_days:[1,2,3,4,5,6],business_start:"09:00",business_end:"18:00",holidays:[],response_minutes_p0:60,response_minutes_p1:240,response_minutes_p2:480,response_minutes_p3:1440,resolution_minutes_p0:240,resolution_minutes_p1:720,resolution_minutes_p2:1440,resolution_minutes_p3:4320,escalation_minutes:30};
-const dayNames=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const defaults:Policy={timezone:"Asia/Kolkata",business_days:[0,1,2,3,4,5],business_start:"09:00",business_end:"18:00",holidays:[],response_minutes_p0:60,response_minutes_p1:240,response_minutes_p2:480,response_minutes_p3:1440,resolution_minutes_p0:240,resolution_minutes_p1:720,resolution_minutes_p2:1440,resolution_minutes_p3:4320,escalation_minutes:30};
+const dayNames=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 export default function SlaSettings(){
  const navigate=useNavigate();const [p,setP]=useState<Policy>(defaults);const [holidayText,setHolidayText]=useState("");const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
  useEffect(()=>{api<{data:Policy}>("/operations/sla-policy").then(r=>{setP(r.data);setHolidayText((r.data.holidays||[]).map(x=>String(x).slice(0,10)).join("\n"));}).catch(e=>setError(e.message)).finally(()=>setLoading(false));},[]);
