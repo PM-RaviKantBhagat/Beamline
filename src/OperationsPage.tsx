@@ -24,7 +24,8 @@ export default function OperationsPage({role}:{role:string}) {
  const [creating,setCreating]=useState(false),[saving,setSaving]=useState(false);
  const [title,setTitle]=useState(""),[description,setDescription]=useState(""),[category,setCategory]=useState("Plumbing"),[priority,setPriority]=useState("P2"),[location,setLocation]=useState(""),[locationScope,setLocationScope]=useState(["owner","tenant"].includes(role)?"flat":"common_area");
  const [update,setUpdate]=useState("");
- const [similarTickets,setSimilarTickets]=useState<SimilarTicket[]>([]),[incidentSelection,setIncidentSelection]=useState<string[]>([]),[incidentTitle,setIncidentTitle]=useState("Repeat service issue");\n const [voiceIntake,setVoiceIntake]=useState<VoiceIntake|null>(null),[voiceTranscript,setVoiceTranscript]=useState(""),[voiceTitle,setVoiceTitle]=useState("Voice complaint"),[voiceCategory,setVoiceCategory]=useState("Other"),[voiceBusy,setVoiceBusy]=useState(false);
+ const [similarTickets,setSimilarTickets]=useState<SimilarTicket[]>([]),[incidentSelection,setIncidentSelection]=useState<string[]>([]),[incidentTitle,setIncidentTitle]=useState("Repeat service issue");
+ const [voiceIntake,setVoiceIntake]=useState<VoiceIntake|null>(null),[voiceTranscript,setVoiceTranscript]=useState(""),[voiceTitle,setVoiceTitle]=useState("Voice complaint"),[voiceCategory,setVoiceCategory]=useState("Other"),[voiceBusy,setVoiceBusy]=useState(false);
  const [assignees,setAssignees]=useState<{staff:{id:string;name:string;role:string}[];vendors:{id:string;name:string;category:string}[]}>({staff:[],vendors:[]});
  const [assigneeKind,setAssigneeKind]=useState("vendor");
  const [assigneeId,setAssigneeId]=useState("");
