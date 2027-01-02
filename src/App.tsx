@@ -53,32 +53,68 @@ function App() {
   const [session, setSession] = useState<Session | null>(null), [checkingSession, setCheckingSession] = useState(true);
   const [error, setError] = useState(""), [menuOpen, setMenuOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" ? true : navigator.onLine);
+  const [offlineOnly, setOfflineOnly] = useState(false);
   const location = useLocation(), navigate = useNavigate();
   useEffect(() => {
-    const update = () => setIsOnline(navigator.onLine);
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+    const offline = () => {
+      setIsOnline(false);
+      setOfflineOnly(true);
+    };
+    const online = () => {
+      setIsOnline(true);
+      api<UserContext>("/auth/me").then(user => {
+        sessionStorage.setItem("beamline:last-user-context", JSON.stringify(user));
+        setSession({ user });
+        setOfflineOnly(false);
+        setError("");
+      }).catch(() => {
+        setOfflineOnly(true);
+        setError("Connection restored, but the server session could not be verified yet. Local drafts remain on this device.");
+      });
+    };
+    window.addEventListener("online", online);
+    window.addEventListener("offline", offline);
+    return () => { window.removeEventListener("online", online); window.removeEventListener("offline", offline); };
   }, []);
   useEffect(() => {
-    api<UserContext>("/auth/me").then(user => setSession({ user })).catch(() => undefined).finally(() => setCheckingSession(false));
+    api<UserContext>("/auth/me").then(user => {
+      sessionStorage.setItem("beamline:last-user-context", JSON.stringify(user));
+      setSession({ user });
+    }).catch(() => {
+      if (!navigator.onLine) {
+        try {
+          const saved = sessionStorage.getItem("beamline:last-user-context");
+          if (saved) {
+            const user = JSON.parse(saved) as UserContext;
+            if (user.user_id && user.society_id && user.role) {
+              setSession({ user });
+              setOfflineOnly(true);
+            }
+          }
+        } catch {
+          sessionStorage.removeItem("beamline:last-user-context");
+        }
+      }
+    }).finally(() => setCheckingSession(false));
   }, []);
   async function signOut() {
     setError("");
     // Leave the workspace only after the server has revoked the session.
-    try { await api("/auth/logout", { method: "POST" }); setSession(null); setMenuOpen(false); navigate("/", { replace: true }); }
+    try { await api("/auth/logout", { method: "POST" }); setSession(null); sessionStorage.removeItem("beamline:last-user-context"); setOfflineOnly(false); setMenuOpen(false); navigate("/", { replace: true }); }
     catch { setError("Could not sign you out. Check your connection and try again."); setMenuOpen(false); }
   }
   function open(path: string) { navigate(path); setMenuOpen(false); }
   if (checkingSession) return <main className="login-page"><div className="login-card"><Brand/><p className="muted">Checking your secure session…</p></div></main>;
-  if (!session) return <Login onLogin={next => { setSession(next); setError(""); }}/>;
+  if (!session) return <Login onLogin={next => { setSession(next); sessionStorage.setItem("beamline:last-user-context", JSON.stringify(next.user)); setOfflineOnly(false); setError(""); }}/>;
 
   const role = session.user.role;
   const roleLabel = roleAccounts.find(r => r.role === role)?.label || role.replaceAll("_", " ");
   const allowed = pages.filter(page => page.roles.includes(role));
   const current = allowed.find(page => page.path === location.pathname);
+  // Offline-only mode exposes the local complaint workspace; cached context never grants API access.
+  if (offlineOnly && current?.path !== "/tickets") return <Navigate to="/tickets" replace/>;
   // Each role's first page is its home. Unknown or unavailable routes go there.
-  if (!current) return <Navigate to={allowed[0].path} replace/>;
+  if (!current) return <Navigate to={offlineOnly ? "/tickets" : allowed[0].path} replace/>;
   const later = upcoming.filter(item => item.roles.includes(role));
   return <div className="app-shell">
     <aside className={menuOpen ? "sidebar open" : "sidebar"}>
