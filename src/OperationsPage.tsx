@@ -19,7 +19,13 @@ export default function OperationsPage({role}:{role:string}) {
  const [filter,setFilter]=useState("all"),[query,setQuery]=useState(""),[loading,setLoading]=useState(true),[error,setError]=useState("");
  const [creating,setCreating]=useState(false),[saving,setSaving]=useState(false);
  const [title,setTitle]=useState(""),[description,setDescription]=useState(""),[category,setCategory]=useState("Plumbing"),[priority,setPriority]=useState("P2"),[location,setLocation]=useState("");
- const [update,setUpdate]=useState("");\n const [assignees,setAssignees]=useState<{staff:{id:string;name:string;role:string}[];vendors:{id:string;name:string;category:string}[]}>({staff:[],vendors:[]});\n const [assigneeKind,setAssigneeKind]=useState("vendor");\n const [assigneeId,setAssigneeId]=useState("");\n const [instructions,setInstructions]=useState("");\n const [dueAt,setDueAt]=useState("");\n const [etaAt,setEtaAt]=useState("");
+ const [update,setUpdate]=useState("");
+ const [assignees,setAssignees]=useState<{staff:{id:string;name:string;role:string}[];vendors:{id:string;name:string;category:string}[]}>({staff:[],vendors:[]});
+ const [assigneeKind,setAssigneeKind]=useState("vendor");
+ const [assigneeId,setAssigneeId]=useState("");
+ const [instructions,setInstructions]=useState("");
+ const [dueAt,setDueAt]=useState("");
+ const [etaAt,setEtaAt]=useState("");
  const manager=["manager","secretary","president","security_head"].includes(role);
  async function load(){setLoading(true);setError("");try{const r=await api<{data:Ticket[]}>("/tickets");setTickets(r.data);if(selected){const d=await api<{data:{ticket:Ticket;events:Event[]}}>(`/tickets/${selected.id}`);setSelected(d.data.ticket);setEvents(d.data.events);}}catch(e){setError(e instanceof Error?e.message:"Unable to load tickets");}finally{setLoading(false);}}
  useEffect(()=>{void load();if(manager){api<{data:{staff:{id:string;name:string;role:string}[];vendors:{id:string;name:string;category:string}[]}}>("/operations/assignees").then(r=>setAssignees(r.data)).catch(e=>setError(e instanceof Error?e.message:"Unable to load assignees"));}},[]);
