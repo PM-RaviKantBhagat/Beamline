@@ -222,6 +222,7 @@ def test_manager_can_group_repeat_tickets_and_audit_incident_lifecycle():
 
     assert resident.get(f"{API}/incidents/{incident_id}").status_code == 403
     assert resident.get(f"{API}/tickets/{first}/similar").status_code == 403
+    assert audit_actions(incident_id) == ["incident.create", "incident.update"]
 
 
 
