@@ -205,7 +205,7 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
     scoped(db, claims)
     if payload.priority not in {"P0","P1","P2","P3"}: raise HTTPException(422,"Invalid priority")
     if payload.location_scope not in {"flat","common_area"}: raise HTTPException(422,"Invalid location scope")
-    flat_id = payload.flat_id or claims.get("flat_id")
+    flat_id = (payload.flat_id or claims.get("flat_id")) if payload.location_scope == "flat" else None
     if payload.location_scope == "flat" and not flat_id: raise HTTPException(422,"A flat is required for an inside-flat request")
     now = datetime.now(timezone.utc)
     policy = db.execute(text("""
