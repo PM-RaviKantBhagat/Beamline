@@ -176,7 +176,7 @@ def update_incident(incident_id: UUID, payload: IncidentUpdate,
         db.execute(text("""
           insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,message,visibility,metadata)
           select it.society_id,it.ticket_id,:uid,'incident_status_changed',
-                 :message,'internal',jsonb_build_object('incident_id',:incident,'status',:status)
+                 :message,'internal',jsonb_build_object('incident_id',cast(:incident as uuid),'status',cast(:status as text))
           from incident_tickets it where it.incident_id=:incident and it.society_id=:sid
         """), {"uid": claims["sub"], "message": "Incident status changed to " + payload.status,
                "incident": incident_id, "status": payload.status, "sid": claims["society_id"]})
