@@ -559,11 +559,14 @@ def save_sla_policy(payload: SlaPolicyInput, claims: dict = Depends(current_clai
     if any(day < 0 or day > 6 for day in payload.business_days) or len(set(payload.business_days)) != len(payload.business_days):
         raise HTTPException(422, "Business days must be unique values from 0 to 6")
     try:
+        ZoneInfo(payload.timezone)
         start = datetime.strptime(payload.business_start, "%H:%M").time()
         end = datetime.strptime(payload.business_end, "%H:%M").time()
         holidays = [datetime.strptime(day, "%Y-%m-%d").date() for day in payload.holidays]
-    except ValueError:
-        raise HTTPException(422, "Use HH:MM times and YYYY-MM-DD holiday dates")
+    except (ValueError, Exception) as exc:
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(422, "Use a valid timezone, HH:MM times and YYYY-MM-DD holiday dates")
     if start >= end:
         raise HTTPException(422, "Business end must be after business start")
     db.execute(text("""
