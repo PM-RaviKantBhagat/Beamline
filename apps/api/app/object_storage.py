@@ -9,7 +9,6 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(os.getenv("BEAMLINE_ATTACHMENT_DIR", "/data/beamline/attachments")).resolve()
-OBJECT_PREFIX = os.getenv("BEAMLINE_S3_PREFIX", "beamline").strip("/")
 
 
 class StorageConfigurationError(RuntimeError):
@@ -21,7 +20,8 @@ def _object_key(namespace: str, key: str) -> str:
         raise ValueError("Invalid storage namespace")
     if not re.fullmatch(r"[0-9a-f]{32}", key):
         raise ValueError("Invalid storage key")
-    return f"{OBJECT_PREFIX}/{namespace}/{key}" if OBJECT_PREFIX else f"{namespace}/{key}"
+    prefix = os.getenv("BEAMLINE_S3_PREFIX", "beamline").strip("/")
+    return f"{prefix}/{namespace}/{key}" if prefix else f"{namespace}/{key}"
 
 
 @lru_cache(maxsize=1)
