@@ -268,7 +268,7 @@ def assign_ticket(ticket_id: UUID, payload: AssignInput, claims: dict = Depends(
             raise HTTPException(422, "Selected staff member is not active in this society")
     if payload.vendor_id:
         eligible = db.execute(text("""
-          select 1 from vendors where id=:vid and society_id=:sid and status='active'
+          select 1 from vendors where id=:vid and society_id=:sid and status='active' and user_id is not null
         """), {"sid": claims["society_id"], "vid": payload.vendor_id}).first()
         if not eligible:
             raise HTTPException(422, "Selected vendor is not active in this society")
@@ -283,6 +283,15 @@ def assign_ticket(ticket_id: UUID, payload: AssignInput, claims: dict = Depends(
     db.execute(text("""insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,from_status,to_status,message,visibility)
       values(:sid,:id,:uid,'assigned',:old,'assigned',:message,'resident')"""),
       {"sid":claims["society_id"],"id":ticket_id,"uid":claims["sub"],"old":ticket["status"],"message":"Work assigned"})
+    recipient = str(payload.assignee_user_id) if payload.assignee_user_id else db.execute(
+        text("select user_id::text from vendors where id=:vid and society_id=:sid"),
+        {"vid": payload.vendor_id, "sid": claims["society_id"]}
+    ).scalar_one()
+    db.execute(text("""insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+      values(:sid,cast(:recipient as uuid),:title,:body,'work_order','work_order',cast(:work_order_id as uuid))"""),
+      {"sid": claims["society_id"], "recipient": recipient,
+       "title": f"New work order for ticket #{ticket['ticket_number']}",
+       "body": payload.instructions, "work_order_id": order["id"]})
     db.execute(text("""insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary)
       values(:sid,:uid,'ticket',:id,'assigned',:summary)"""),
       {"sid":claims["society_id"],"uid":claims["sub"],"id":ticket_id,"summary":f"Work order created for ticket #{ticket['ticket_number']}"})
