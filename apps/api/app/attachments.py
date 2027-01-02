@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .db import get_db, set_request_context
 from .main import current_claims
 from .object_storage import delete_object, load_object, store_object
+from .malware import MalwareDetected, MalwareScannerUnavailable, scan_upload
 
 router = APIRouter(prefix="/api/v1", tags=["ticket-attachments"])
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
@@ -79,6 +80,12 @@ async def upload_ticket_attachment(
         raise HTTPException(status_code=413, detail="Attachment exceeds the 10 MB limit")
     if not matches_file_signature(content_type, data):
         raise HTTPException(status_code=415, detail="The file contents do not match the declared evidence type")
+    try:
+        scan_upload(data)
+    except MalwareDetected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except MalwareScannerUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     storage_key = uuid4().hex
     store_object("tickets", storage_key, data, content_type)
     filename = safe_filename(file.filename or "attachment")
