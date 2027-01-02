@@ -70,6 +70,7 @@ jobs:
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/009_voice_intake_owner_updates.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/010_incident_grouping.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/011_voice_conversion_claim.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/012_user_notification_preferences.sql
       - name: Apply incident grouping migration
         run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/010_incident_grouping.sql
       - name: Seed synthetic Greenwood Residency
@@ -92,6 +93,7 @@ jobs:
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/009_voice_intake_owner_updates.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/010_incident_grouping.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/011_voice_conversion_claim.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/012_user_notification_preferences.sql
           python -m app.demo_seed
         env:
           PYTHONPATH: apps/api
