@@ -46,9 +46,9 @@ Last updated: 2027-01-02
 
 ## Phase 2 remaining work — do not mark complete
 - Validate worker operations under production service supervision, including alerting, graceful shutdown and multi-tenant failure recovery.
-- Ticket attachment upload/list/download and tenant-scoped metadata are implemented with local persistent-volume storage; production shared object storage, malware scanning and retention remain.\n- Voice audio intake, transcript review and conversion into a ticket are implemented; automatic speech recognition provider integration remains.\n- Duplicate/repeat-issue detection and linked incident workflow remain.
+- Ticket attachment upload/list/download and tenant-scoped metadata are implemented with local persistent-volume storage; production shared object storage, malware scanning and retention remain.\n- Voice audio intake, transcript review and conversion into a ticket are implemented; automatic speech recognition provider integration remains.\n- Added PostgreSQL trigram-based similar-ticket suggestions, manager-reviewed incident grouping, ticket-to-incident links and incident status updates. Automatic merges are intentionally disabled; a manager must review and group tickets.
 - Complete resident PWA/offline behaviour, resident notification preferences and full own-flat/common-area ticket intake.
-- Add end-to-end API/RLS tests for resident privacy, cross-flat isolation, vendor assignment boundaries, state transitions and notification ownership.
+- Add end-to-end API/RLS tests for resident privacy, cross-flat isolation, vendor assignment boundaries, state transitions, incident visibility and notification ownership.
 - Run the current Phase 2 CI workflow and resolve every failure before considering the phase exit gate.
 - Run the current Phase 2 CI workflow and resolve every failure before considering the phase exit gate.
 - Attach the ten original UI mockup PNGs when available and compare the Phase 2 screens against the references.
@@ -60,5 +60,5 @@ Only mark a feature implemented when its happy path, error path, authorization a
 - Every signed-in page now sits in one shell with a role-filtered menu and sign-out. Managers, committee and the treasurer land on `/manager`, residents on `/home`, vendors and staff on `/my-work`. Pages outside a role's menu redirect to its home; API and RLS checks are unchanged and remain the authority.
 - The SLA policy API accepts `HH:MM` and `HH:MM:SS`, so loaded settings save unchanged. The default policy now returns Monday to Saturday in the Monday=0 numbering used everywhere else.
 - The SLA worker lists societies through the read-only `beamline_auth` role instead of the database owner.
-- Checks run: migrations applied twice, seed twice, RLS smoke, `pytest` (33 passed), `npm run typecheck`, `npm run build`, and a Playwright pass of every menu page for all seven demo roles at 1440x900 and 390x844.
+- Checks run: migrations applied twice, seed twice, RLS smoke, `pytest` (35 passed), `npm run typecheck`, `npm run build`, and a Playwright pass of every menu page for all seven demo roles at 1440x900 and 390x844.
 - Known gaps: SLA policy changes are not audited yet; `npm run lint` fails and is not part of CI; voice transcription is manual.

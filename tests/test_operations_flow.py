@@ -144,7 +144,8 @@ def test_sla_policy_can_be_saved_exactly_as_it_was_loaded():
     manager = sign_in("manager", "manager")
     url = f"{API}/operations/sla-policy"
     original = manager.get(url).json()["data"]
-    assert original["business_days"] == [0, 1, 2, 3, 4, 5]  # Monday to Saturday
+    if original["updated_at"] is None:  # Nothing saved yet, so these are the defaults: Monday to Saturday.
+        assert original["business_days"] == [0, 1, 2, 3, 4, 5]
     assert manager.put(url, json={**original, "business_start": "08:30", "business_end": "19:00"}).status_code == 200
     loaded = manager.get(url).json()["data"]
     assert (loaded["business_start"], loaded["business_end"]) == ("08:30:00", "19:00:00")

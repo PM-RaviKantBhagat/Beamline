@@ -134,6 +134,8 @@ def convert_voice_intake_to_ticket(intake_id: UUID, payload: VoiceTicketInput,
         source_channel="voice")
     result = create_ticket(ticket_payload, claims, db, None)
     ticket_id = result["data"]["id"]
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
     db.execute(text("update voice_intakes set ticket_id=cast(:ticket as uuid),updated_at=now() where id=:id"),
                {"ticket":ticket_id,"id":intake_id})
     db.commit()

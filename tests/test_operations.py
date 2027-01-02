@@ -169,3 +169,24 @@ def test_voice_intake_audio_allowlist_and_size_limit():
 def test_voice_intake_filename_is_sanitized():
     from app.voice_intake import safe_audio_name
     assert safe_audio_name("../../voice note 1.webm") == "voice_note_1.webm"
+
+
+def test_incident_routes_are_registered():
+    paths = app.openapi()["paths"]
+    assert "/api/v1/tickets/{ticket_id}/similar" in paths
+    assert "/api/v1/incidents" in paths
+    assert "/api/v1/incidents/{incident_id}" in paths
+
+
+def test_incident_payload_requires_multiple_tickets_and_valid_category():
+    from app.incidents import IncidentCreate
+    from pydantic import ValidationError
+    from uuid import uuid4
+
+    try:
+        IncidentCreate(title="Water supply outage",category="Water",ticket_ids=[uuid4()])
+        assert False, "incident grouping must require at least two tickets"
+    except ValidationError:
+        pass
+    payload = IncidentCreate(title="Water supply outage",category="Water",ticket_ids=[uuid4(),uuid4()])
+    assert len(payload.ticket_ids) == 2
