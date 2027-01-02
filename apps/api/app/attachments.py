@@ -2,6 +2,7 @@ import hashlib
 import os
 import re
 from pathlib import Path
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -137,7 +138,7 @@ def download_ticket_attachment(ticket_id: UUID, attachment_id: UUID,
     if data is None:
         raise HTTPException(status_code=404, detail="Attachment content is unavailable")
     return Response(content=data, media_type=row["content_type"], headers={
-        "Content-Disposition": "attachment; filename=" + row["original_filename"],
+        "Content-Disposition": "attachment; filename*=UTF-8" + "\x27\x27" + quote(row["original_filename"]),
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
     })
