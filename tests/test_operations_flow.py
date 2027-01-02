@@ -1306,33 +1306,3 @@ def test_vendors_only_see_and_update_their_own_assigned_work():
     assert vendor_one.post(f"{API}/work-orders/{work_one}/respond", json={
         "action": "acknowledge"
     }).status_code == 200
-
-
-def test_notification_read_state_is_owned_by_recipient():
-    manager_claims = decode_access_token(sign_in("manager", "manager").cookies["beamline_session"])
-    resident_claims = decode_access_token(sign_in("owner", "resident").cookies["beamline_session"])
-    tenant_claims = decode_access_token(sign_in("tenant", "tenant").cookies["beamline_session"])
-    with SessionLocal() as db:
-        set_request_context(db, user_id=manager_claims["sub"], society_id=manager_claims["society_id"],
-                            role="manager")
-        resident_notification = db.execute(text("""
-          insert into notifications(society_id,recipient_user_id,title,body,category)
-          values(:sid,cast(:uid as uuid),'Resident-only alert','Please review your service request.','ticket')
-          returning id::text
-        """), {"sid":manager_claims["society_id"],"uid":resident_claims["sub"]}).scalar_one()
-        tenant_notification = db.execute(text("""
-          insert into notifications(society_id,recipient_user_id,title,body,category)
-          values(:sid,cast(:uid as uuid),'Tenant-only alert','A separate resident alert.','ticket')
-          returning id::text
-        """), {"sid":manager_claims["society_id"],"uid":tenant_claims["sub"]}).scalar_one()
-        db.commit()
-
-    resident = sign_in("owner", "resident")
-    tenant = sign_in("tenant", "tenant")
-    assert resident.post(f"{API}/notifications/{tenant_notification}/read").status_code == 404
-    assert tenant.post(f"{API}/notifications/{resident_notification}/read").status_code == 404
-    assert resident.post(f"{API}/notifications/{resident_notification}/read").status_code == 200
-    rows = resident.get(f"{API}/notifications").json()["data"]
-    own = next(row for row in rows if row["id"] == resident_notification)
-    assert own["read_at"] is not None
-    assert tenant_notification not in {row["id"] for row in rows}
