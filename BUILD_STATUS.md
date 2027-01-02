@@ -62,6 +62,10 @@ Last updated: 2027-01-02
 - An offline-only workspace can restore from tab-scoped session context after a reload; cached client context never authorizes server data access.
 - Complaint drafts are saved to IndexedDB for up to seven days and replayed with the same idempotency key when connectivity returns. Browser draft storage is not encrypted at rest and should not be used on shared/untrusted devices.
 - Offline use is limited to complaint drafts; ticket data, other server workflows, evidence uploads/downloads and background actions require connectivity.
+- Offline complaint replay is gated on a fresh successful `/auth/me` session check after reconnect; it does not send queued mutations just because the browser reports network connectivity.
+- Residents can discard locally queued drafts when a server-side validation or business rule rejects them.
+- The API container no longer receives the database-owner seed credential. `SEED_DATABASE_URL` defaults to unset; the demo seed requires an explicit one-shot owner connection, and production runtime settings reject a configured seed-owner URL.
+
 
 ## Phase 2 remaining work — do not mark complete
 - Confirm latest combined CI passes for the current branch head, including migrations 001–016, migration/seed repeatability, RLS smoke tests, frontend typecheck/lint/build and all API tests.
