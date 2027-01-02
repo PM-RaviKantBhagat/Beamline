@@ -130,7 +130,15 @@ def ticket_detail(ticket_id: UUID, claims: dict = Depends(current_claims), db: S
       select e.id::text,e.event_type,e.from_status,e.to_status,e.message,e.visibility,e.created_at,u.display_name actor_name
       from ticket_events e join users u on u.id=e.actor_user_id where e.ticket_id=:id order by e.created_at
     """), {"id":ticket_id}).mappings().all()
-    return {"data":{"ticket":dict(ticket),"events":[dict(e) for e in events]}}
+    work_orders = db.execute(text("""
+      select w.id::text,w.status,w.instructions,w.due_at,w.eta_at,w.completion_notes,
+       w.decline_reason,w.created_at,coalesce(v.name,u.display_name,'Unassigned') assignee_name
+      from work_orders w left join vendors v on v.id=w.vendor_id
+      left join users u on u.id=w.assignee_user_id
+      where w.ticket_id=:id order by w.created_at desc
+    """), {"id":ticket_id}).mappings().all()
+    return {"data":{"ticket":dict(ticket),"events":[dict(e) for e in events],
+                    "work_orders":[dict(w) for w in work_orders]}}
 
 @router.post("/tickets", status_code=201)
 def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims), db: Session = Depends(get_db),
