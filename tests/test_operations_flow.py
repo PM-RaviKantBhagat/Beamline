@@ -177,3 +177,48 @@ def test_sla_worker_escalates_once_without_the_owner_login():
     for statement in ("select count(*) from tickets", "update societies set name=name"):
         with AuthSessionLocal() as db, pytest.raises(ProgrammingError, match="permission denied"):
             db.execute(text(statement))
+
+
+
+def test_manager_can_group_repeat_tickets_and_audit_incident_lifecycle():
+    resident = sign_in("owner", "resident")
+    manager = sign_in("manager", "manager")
+    first = create_ticket(resident)
+    second = create_ticket(resident)
+
+    suggestions = manager.get(f"{API}/tickets/{first}/similar")
+    assert suggestions.status_code == 200
+    assert second in {row["id"] for row in suggestions.json()["data"]}
+
+    grouped = manager.post(f"{API}/incidents", json={
+        "title": "Recurring kitchen sink leaks",
+        "category": "Plumbing",
+        "summary": "Review repeated reports from the same building area.",
+        "ticket_ids": [first, second],
+    })
+    assert grouped.status_code == 201, grouped.text
+    incident_id = grouped.json()["data"]["id"]
+
+    detail = manager.get(f"{API}/incidents/{incident_id}")
+    assert detail.status_code == 200
+    assert {row["id"] for row in detail.json()["data"]["tickets"]} == {first, second}
+
+    # A ticket can belong to only one incident; a second grouping is rejected.
+    conflict = manager.post(f"{API}/incidents", json={
+        "title": "Duplicate grouping attempt",
+        "category": "Plumbing",
+        "ticket_ids": [first, second],
+    })
+    assert conflict.status_code == 409
+
+    updated = manager.patch(f"{API}/incidents/{incident_id}", json={
+        "status": "monitoring",
+        "summary": "Maintenance team is checking the common line.",
+    })
+    assert updated.status_code == 200
+    for ticket_id in (first, second):
+        events = manager.get(f"{API}/tickets/{ticket_id}").json()["data"]["events"]
+        assert any(event["event_type"] == "incident_status_changed" for event in events)
+
+    assert resident.get(f"{API}/incidents/{incident_id}").status_code == 403
+    assert resident.get(f"{API}/tickets/{first}/similar").status_code == 403
