@@ -127,3 +127,6 @@ app.include_router(operations_router)
 
 from .attachments import router as attachments_router
 app.include_router(attachments_router)
+
+from .voice_intake import router as voice_intake_router
+app.include_router(voice_intake_router)
