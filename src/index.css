@@ -26,3 +26,6 @@
 @media(min-width:768px) and (max-width:1180px){.ops-layout,.command-grid{grid-template-columns:1fr}}
 .modal-fields>*{min-width:0}.modal-fields input,.modal-fields select{width:100%;min-width:0}
 .nav-soon{white-space:nowrap}
+
+.voice-consent{display:flex;align-items:flex-start;gap:7px;max-width:310px;color:#64748B;font-size:10px;line-height:1.45;cursor:pointer}
+.voice-consent input{width:14px;height:14px;flex:none;margin:1px 0 0;accent-color:#4F46E5}
