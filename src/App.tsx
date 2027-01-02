@@ -52,7 +52,14 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
 function App() {
   const [session, setSession] = useState<Session | null>(null), [checkingSession, setCheckingSession] = useState(true);
   const [error, setError] = useState(""), [menuOpen, setMenuOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" ? true : navigator.onLine);
   const location = useLocation(), navigate = useNavigate();
+  useEffect(() => {
+    const update = () => setIsOnline(navigator.onLine);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
   useEffect(() => {
     api<UserContext>("/auth/me").then(user => setSession({ user })).catch(() => undefined).finally(() => setCheckingSession(false));
   }, []);
@@ -84,7 +91,7 @@ function App() {
       <div className="sidebar-bottom"><div className="profile"><div className="avatar">{roleLabel.slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{roleLabel}</b><small>Demo account</small></div></div><button className="nav-item" onClick={() => void signOut()}><LogOut size={17}/>Sign out</button></div>
     </aside>
     {menuOpen && <button className="scrim" aria-label="Close menu" onClick={() => setMenuOpen(false)}/>}
-    <div className="main-area">{error && <div className="error banner" role="alert"><AlertCircle size={16}/>{error}</div>}{current.render(role)}</div>
+    <div className="main-area">{!isOnline && <div className="error banner" role="status" aria-live="polite"><AlertCircle size={16}/>You are offline. Previously loaded screens may remain available; sign-in, updates and new requests need a connection.</div>}{error && <div className="error banner" role="alert"><AlertCircle size={16}/>{error}</div>}{current.render(role)}</div>
     <nav className="mobile-tabs" aria-label="Quick links">{allowed.slice(0,3).map(({ path, label, icon: Icon }) => <button key={path} className={path === current.path ? "selected" : ""} onClick={() => open(path)}><Icon size={18}/><span>{label}</span></button>)}<button onClick={() => setMenuOpen(true)} aria-expanded={menuOpen}><Menu size={18}/><span>Menu</span></button></nav>
   </div>;
 }
