@@ -1,6 +1,7 @@
 """Periodic, tenant-scoped SLA escalation worker."""
 import logging
-import time
+import signal
+from threading import Event
 from sqlalchemy import text
 from .auth_db import AuthSessionLocal
 from .config import settings
@@ -88,13 +89,24 @@ def run_cycle() -> dict:
 
 
 def main() -> None:
+    stop_requested = Event()
+
+    def request_shutdown(signum, _frame) -> None:
+        logger.info("SLA worker received signal %s; shutting down after the current cycle", signum)
+        stop_requested.set()
+
+    signal.signal(signal.SIGTERM, request_shutdown)
+    signal.signal(signal.SIGINT, request_shutdown)
     logger.info("SLA worker starting; interval=%s seconds", interval_seconds)
-    while True:
+    while not stop_requested.is_set():
         try:
             logger.info("SLA cycle: %s", run_cycle())
         except Exception:
             logger.exception("SLA cycle failed")
-        time.sleep(interval_seconds)
+        # Event.wait is interruptible, unlike time.sleep, so container shutdown
+        # does not have to wait for the full polling interval.
+        stop_requested.wait(interval_seconds)
+    logger.info("SLA worker stopped cleanly")
 
 
 if __name__ == "__main__":
