@@ -33,6 +33,38 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  retention-worker:
+    build: ./apps/api
+    command: ["python", "-m", "app.retention_worker"]
+    init: true
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://beamline_app:local-app-password@db:5432/beamline
+      AUTH_DATABASE_URL: postgresql+psycopg://beamline_auth:local-auth-password@db:5432/beamline
+      BEAMLINE_STORAGE_BACKEND: ${BEAMLINE_STORAGE_BACKEND:-local}
+      BEAMLINE_ATTACHMENT_RETENTION_DAYS: ${BEAMLINE_ATTACHMENT_RETENTION_DAYS:-}
+      BEAMLINE_VOICE_RETENTION_DAYS: ${BEAMLINE_VOICE_RETENTION_DAYS:-}
+      BEAMLINE_ATTACHMENT_DIR: /data/beamline/attachments
+      BEAMLINE_S3_BUCKET: ${BEAMLINE_S3_BUCKET:-}
+      BEAMLINE_S3_PREFIX: ${BEAMLINE_S3_PREFIX:-beamline}
+      BEAMLINE_S3_ENDPOINT_URL: ${BEAMLINE_S3_ENDPOINT_URL:-}
+      BEAMLINE_S3_REGION: ${BEAMLINE_S3_REGION:-ap-south-1}
+      BEAMLINE_S3_SERVER_SIDE_ENCRYPTION: ${BEAMLINE_S3_SERVER_SIDE_ENCRYPTION:-AES256}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      BEAMLINE_RETENTION_INTERVAL_SECONDS: ${BEAMLINE_RETENTION_INTERVAL_SECONDS:-86400}
+      BEAMLINE_RETENTION_HEARTBEAT_FILE: /tmp/beamline-retention-worker.json
+    volumes:
+      - beamline_attachments:/data/beamline/attachments
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,sys,time; p='/tmp/beamline-retention-worker.json'; d=json.load(open(p)); sys.exit(0 if d.get('status')=='healthy' and time.time()-d.get('updated_at',0)<90000 else 1)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    depends_on:
+      db:
+        condition: service_healthy
   api:
     build: ./apps/api
     environment:
