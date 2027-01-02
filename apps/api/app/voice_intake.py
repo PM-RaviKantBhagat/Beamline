@@ -14,6 +14,7 @@ from .main import current_claims
 from .object_storage import delete_object, load_object, store_object
 from .malware import MalwareDetected, MalwareScannerUnavailable, scan_upload
 from .speech_to_text import SpeechToTextUnavailable, speech_to_text_configured, transcribe_audio
+from .retention_policy import retention_deadline
 from .operations import TicketCreate, create_ticket
 
 router = APIRouter(prefix="/api/v1", tags=["voice-intake"])
@@ -89,16 +90,17 @@ async def create_voice_intake(file: UploadFile = File(...),
     try:
         row = db.execute(text("""
           insert into voice_intakes(society_id,submitted_by,storage_key,original_filename,
-                                    content_type,byte_size,sha256_hex,transcription_consent_at)
+                                    content_type,byte_size,sha256_hex,transcription_consent_at,retention_until)
           values(:sid,:uid,:key,:filename,:type,:size,:digest,
-                 case when :consent then now() else null::timestamptz end)
+                 case when :consent then now() else null::timestamptz end,:retention_until)
           returning id::text,original_filename,content_type,byte_size,transcription_status,
-                    transcription_consent_at,created_at
+                    transcription_consent_at,retention_until,created_at
         """), {"sid":claims["society_id"],"uid":claims["sub"],"key":key,
                "filename":safe_audio_name(file.filename or "voice-complaint"),
                "type":content_type,"size":len(data),
                "digest":hashlib.sha256(data).hexdigest(),
-               "consent":consent_to_transcribe}).mappings().one()
+               "consent":consent_to_transcribe,
+               "retention_until":retention_deadline("BEAMLINE_VOICE_RETENTION_DAYS")}).mappings().one()
         db.commit()
     except Exception:
         db.rollback()
@@ -264,11 +266,13 @@ def download_voice_intake(intake_id: UUID, claims: dict = Depends(current_claims
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
                         role=claims["role"], flat_id=claims.get("flat_id"))
     row = db.execute(text("""
-      select storage_key,original_filename,content_type
+      select storage_key,original_filename,content_type,content_deleted_at
       from voice_intakes where id=:id
     """), {"id": intake_id}).mappings().first()
     if not row:
         raise HTTPException(status_code=404, detail="Voice intake not found")
+    if row["content_deleted_at"] is not None:
+        raise HTTPException(status_code=410, detail="Voice recording has expired under the society retention policy")
     data = load_object("voice", row["storage_key"])
     if data is None:
         raise HTTPException(status_code=404, detail="Voice recording content is unavailable")
