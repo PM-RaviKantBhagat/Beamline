@@ -78,11 +78,13 @@ export default function OperationsPage({role,userId}:{role:string;userId:string}
       if(active) setError(e instanceof Error?e.message:"Unable to sync saved complaints");
     } finally { syncingDrafts.current=false; }
   };
-  const online=()=>{void sync();};
+  const sessionRestored=()=>{void sync();};
   void refresh();
+  // On initial mount App has already verified /auth/me; after offline reload, wait
+  // for the explicit revalidation event before sending any queued mutation.
   if(navigator.onLine) void sync();
-  window.addEventListener("online",online);
-  return ()=>{active=false;window.removeEventListener("online",online);};
+  window.addEventListener("beamline:session-restored",sessionRestored);
+  return ()=>{active=false;window.removeEventListener("beamline:session-restored",sessionRestored);};
  },[userId]);
  const filtered=useMemo(()=>tickets.filter(t=>(filter==="all"||t.status===filter)&&(`${t.ticket_number} ${t.title} ${t.category} ${t.location_label||""}`).toLowerCase().includes(query.toLowerCase())),[tickets,filter,query]);
  async function openTicket(t:Ticket){setSelected(t);setEvents([]);setWorkOrders([]);setAttachments([]);setSimilarTickets([]);setIncidentSelection([]);try{const d=await api<{data:{ticket:Ticket;events:Event[];work_orders:WorkOrder[]}}>(`/tickets/${t.id}`);setSelected(d.data.ticket);setEvents(d.data.events);setWorkOrders(d.data.work_orders||[]);const a=await api<{data:Attachment[]}>(`/tickets/${t.id}/attachments`);setAttachments(a.data);if(manager){const s=await api<{data:SimilarTicket[]}>(`/tickets/${t.id}/similar`);setSimilarTickets(s.data);}}catch(e){setError(e instanceof Error?e.message:"Unable to open ticket");}}
