@@ -34,11 +34,13 @@
 
 ## Phase 2 upload controls
 - Ticket evidence and voice recordings use a storage adapter with local-volume and S3-compatible backends. Configure a private bucket, block public access, keep credentials server-side and set a retention/lifecycle policy before using S3 in production.
-- Upload MIME declarations are checked against file signatures. When a ClamAV endpoint is configured, uploads are streamed through INSTREAM before persistence. In production (`APP_ENV=production`) scanner absence or failure rejects new uploads by default; explicit overrides must be reviewed.
-- Downloads use private no-store cache headers and `X-Content-Type-Options: nosniff`. API routes are excluded from service-worker caching.
+- Upload MIME declarations are checked against file signatures. In production (`APP_ENV=production`) ClamAV scanning is required by default. When configured, uploads are streamed through INSTREAM before persistence; scanner absence or failure rejects new uploads with HTTP 503, and malware detections return HTTP 422. An explicit override must be reviewed and recorded as a security exception.
+- Binary objects can use a private S3-compatible bucket with server-side encryption. Public bucket access must remain blocked; credentials are server-only. Download responses use private no-store cache headers, RFC 5987 filenames and `X-Content-Type-Options: nosniff`. API routes are excluded from service-worker caching.
+- Voice audio is sent to the configured transcription provider only when the resident explicitly opts in for that upload. The consent timestamp is persisted. Transcripts are untrusted drafts and require human review before ticket creation.
+- Offline complaint drafts are stored in browser IndexedDB without encryption at rest. The app restores only a local-only complaint workspace from tab-scoped session metadata while offline; the cached role never authorizes server API requests. Avoid using offline drafts on shared or untrusted devices.
 
 ## Current gaps
-- Provider infrastructure is not provisioned by this repository: production S3 bucket/credentials, ClamAV daemon, external alerting and orchestration-level remediation must be configured and tested.
-- Automatic speech-to-text remains unintegrated; voice transcripts require manual review/entry.
-- PWA offline write queues are not implemented; offline use is limited to the public shell/static assets and an offline-state banner.
+- Provider infrastructure is not provisioned by this repository: production S3 bucket/credentials, ClamAV daemon, OpenAI API key, external alerting and orchestration-level remediation must be configured and tested.
+- Voice transcription integration is present but has not been validated against production audio, India-specific languages/accents or an actual provider account. Human review remains mandatory.
+- Offline queue is implemented for complaint drafts only. No offline access to tickets, resident data, file uploads/downloads or other mutations is supported; local draft encryption and cross-device sync are not implemented.
 - Continue security review, dependency/secret scanning, rate limiting and CSRF review, storage lifecycle/restore drills, and comprehensive domain RLS tests before release. Rotate all local bootstrap passwords for any shared environment.
