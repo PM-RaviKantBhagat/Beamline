@@ -597,16 +597,18 @@ def test_vendors_only_see_and_update_their_own_assigned_work():
     manager = sign_in("manager", "manager")
     vendors = manager.get(f"{API}/operations/assignees").json()["data"]["vendors"]
     assert len(vendors) >= 2
+    vendor_one_record = next(v for v in vendors if "Northstar" in v["name"])
+    vendor_two_record = next(v for v in vendors if "Apex" in v["name"])
     vendor_one = sign_in("vendor", "vendor")
     vendor_two = sign_in("vendor", "vendor2")
 
     ticket_one = create_ticket(sign_in("owner", "resident"))
     ticket_two = create_ticket(sign_in("owner", "resident"))
     assigned_one = manager.post(f"{API}/tickets/{ticket_one}/assign", json={
-        "vendor_id": vendors[0]["id"], "instructions": "Inspect and repair the kitchen leak."
+        "vendor_id": vendor_one_record["id"], "instructions": "Inspect and repair the kitchen leak."
     })
     assigned_two = manager.post(f"{API}/tickets/{ticket_two}/assign", json={
-        "vendor_id": vendors[1]["id"], "instructions": "Inspect the lift motor and report findings."
+        "vendor_id": vendor_two_record["id"], "instructions": "Inspect the lift motor and report findings."
     })
     assert assigned_one.status_code == 201, assigned_one.text
     assert assigned_two.status_code == 201, assigned_two.text
