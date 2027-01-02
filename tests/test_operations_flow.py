@@ -274,6 +274,43 @@ def test_voice_intake_review_conversion_and_recording_access():
     ).status_code == 200
 
 
+
+def test_ticket_attachment_upload_download_and_cross_flat_isolation():
+    resident = sign_in("owner", "resident")
+    ticket_id = create_ticket(resident)
+    payload = b"Plumber inspection: the sink trap is cracked."
+    uploaded = resident.post(f"{API}/tickets/{ticket_id}/attachments", files={
+        "file": ("inspection.txt", payload, "text/plain")
+    })
+    assert uploaded.status_code == 201, uploaded.text
+    attachment_id = uploaded.json()["data"]["id"]
+    listed = resident.get(f"{API}/tickets/{ticket_id}/attachments")
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()["data"]] == [attachment_id]
+    downloaded = resident.get(
+        f"{API}/tickets/{ticket_id}/attachments/{attachment_id}/download"
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content == payload
+
+    # A different flat cannot enumerate or download evidence from this ticket.
+    other_resident = sign_in("tenant", "tenant")
+    assert other_resident.get(
+        f"{API}/tickets/{ticket_id}/attachments"
+    ).json()["data"] == []
+    assert other_resident.get(
+        f"{API}/tickets/{ticket_id}/attachments/{attachment_id}/download"
+    ).status_code == 404
+
+    # Society managers can access evidence for operational review.
+    manager = sign_in("manager", "manager")
+    manager_download = manager.get(
+        f"{API}/tickets/{ticket_id}/attachments/{attachment_id}/download"
+    )
+    assert manager_download.status_code == 200
+    assert manager_download.content == payload
+
+
 def test_upload_endpoints_reject_mime_spoofing():
     resident = sign_in("owner", "resident")
     voice = resident.post(f"{API}/voice-intakes", files={
