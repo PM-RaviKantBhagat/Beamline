@@ -4,6 +4,9 @@ from sqlalchemy.orm import sessionmaker
 from .config import settings
 from .security import hash_password
 
+if not settings.seed_database_url.strip():
+    raise RuntimeError("SEED_DATABASE_URL is required for the one-shot demo seed; do not add it to API runtime.")
+
 seed_engine = create_engine(settings.seed_database_url, pool_pre_ping=True, future=True)
 SeedSessionLocal = sessionmaker(bind=seed_engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
