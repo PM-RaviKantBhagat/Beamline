@@ -332,3 +332,61 @@ def test_upload_endpoints_reject_mime_spoofing():
         "file": ("fake.png", b"<html>not an image</html>", "image/png")
     })
     assert evidence.status_code == 415
+
+
+def test_notification_preferences_are_private_and_filter_in_app_delivery():
+    resident = sign_in("owner", "resident")
+    other_resident = sign_in("tenant", "tenant")
+    manager = sign_in("manager", "manager")
+    resident_claims = decode_access_token(resident.cookies["beamline_session"])
+    manager_claims = decode_access_token(manager.cookies["beamline_session"])
+
+    defaults = resident.get(f"{API}/notification-preferences")
+    assert defaults.status_code == 200
+    assert defaults.json()["data"] == {
+        "ticket_updates": True, "work_order_updates": True, "sla_escalations": True
+    }
+    saved = resident.put(f"{API}/notification-preferences", json={
+        "ticket_updates": False, "work_order_updates": True, "sla_escalations": False
+    })
+    assert saved.status_code == 200
+    assert saved.json()["data"]["ticket_updates"] is False
+
+    # Another flat has independent defaults and cannot read the resident's settings.
+    assert other_resident.get(f"{API}/notification-preferences").json()["data"] == {
+        "ticket_updates": True, "work_order_updates": True, "sla_escalations": True
+    }
+    ticket_id = create_ticket(resident)
+    with SessionLocal() as db:
+        set_request_context(db, user_id=manager_claims["sub"], society_id=manager_claims["society_id"],
+                            role="manager")
+        db.execute(text("""
+          insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+          values(:sid,cast(:uid as uuid),'Ticket alert','A ticket changed.','ticket','ticket',cast(:tid as uuid)),
+                (:sid,cast(:uid as uuid),'Work alert','Work was assigned.','work_order','ticket',cast(:tid as uuid)),
+                (:sid,cast(:uid as uuid),'SLA alert','A target was missed.','sla','ticket',cast(:tid as uuid))
+        """), {"sid": manager_claims["society_id"], "uid": resident_claims["sub"], "tid": ticket_id})
+        db.commit()
+
+    visible = resident.get(f"{API}/notifications").json()["data"]
+    categories = {row["category"] for row in visible}
+    assert "ticket" not in categories
+    assert "sla" not in categories
+    assert "work_order" in categories
+
+    restored = resident.put(f"{API}/notification-preferences", json={
+        "ticket_updates": True, "work_order_updates": True, "sla_escalations": True
+    })
+    assert restored.status_code == 200
+    with SessionLocal() as db:
+        set_request_context(db, user_id=manager_claims["sub"], society_id=manager_claims["society_id"],
+                            role="manager")
+        db.execute(text("""
+          insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+          values(:sid,cast(:uid as uuid),'Ticket alert restored','Ticket alerts are enabled.',
+                 'ticket','ticket',cast(:tid as uuid))
+        """), {"sid": manager_claims["society_id"], "uid": resident_claims["sub"], "tid": ticket_id})
+        db.commit()
+    visible = resident.get(f"{API}/notifications").json()["data"]
+    assert any(n["title"] == "Ticket alert restored" for n in visible)
+    assert audit_actions(resident_claims["sub"]).count("notification_preferences.update") >= 2
