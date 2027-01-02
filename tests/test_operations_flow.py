@@ -295,6 +295,8 @@ def test_ticket_attachment_upload_download_and_cross_flat_isolation():
     )
     assert downloaded.status_code == 200
     assert downloaded.content == payload
+    assert downloaded.headers["cache-control"] == "private, no-store"
+    assert downloaded.headers["x-content-type-options"] == "nosniff"
 
     # A different flat cannot enumerate or download evidence from this ticket.
     other_resident = sign_in("tenant", "tenant")
@@ -312,6 +314,8 @@ def test_ticket_attachment_upload_download_and_cross_flat_isolation():
     )
     assert manager_download.status_code == 200
     assert manager_download.content == payload
+    assert manager_download.headers["cache-control"] == "private, no-store"
+    assert manager_download.headers["x-content-type-options"] == "nosniff"
 
 
 def test_upload_endpoints_reject_mime_spoofing():
