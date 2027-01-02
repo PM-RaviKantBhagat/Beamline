@@ -551,6 +551,7 @@ def test_voice_intake_automatically_transcribes_when_provider_is_configured(monk
     assert upload.status_code == 201, upload.text
     assert upload.json()["data"]["transcription_status"] == "transcribed"
     assert upload.json()["data"]["transcript"] == "Water is leaking from the kitchen ceiling."
+    assert upload.json()["data"]["transcription_consent_at"] is not None
     assert "review" in upload.json()["meta"]["transcription"].lower()
 
 
@@ -588,4 +589,5 @@ def test_voice_transcription_requires_explicit_resident_consent(monkeypatch):
     assert upload.status_code == 201, upload.text
     assert upload.json()["data"]["transcription_status"] == "pending"
     assert upload.json()["data"].get("transcript") is None
+    assert upload.json()["data"]["transcription_consent_at"] is None
     assert "not requested" in upload.json()["meta"]["transcription"].lower()
