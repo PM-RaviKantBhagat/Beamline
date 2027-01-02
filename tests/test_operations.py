@@ -24,6 +24,18 @@ def test_core_operations_routes_are_registered():
     assert "/api/v1/notifications/{notification_id}/read" in paths
 
 
+def test_work_order_state_machine_rejects_skipped_and_terminal_transitions():
+    from app.operations import can_transition_work_order
+
+    assert can_transition_work_order("offered", "acknowledged")
+    assert can_transition_work_order("offered", "declined")
+    assert can_transition_work_order("acknowledged", "in_progress")
+    assert can_transition_work_order("blocked", "completed")
+    assert not can_transition_work_order("offered", "completed")
+    assert not can_transition_work_order("completed", "in_progress")
+    assert not can_transition_work_order("verified", "completed")
+
+
 def test_assignee_transition_scope_is_limited_to_assigned_resources():
     from app.operations import can_assignee_update_ticket
 
