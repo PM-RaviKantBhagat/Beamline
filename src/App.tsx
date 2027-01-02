@@ -12,7 +12,8 @@ const roleAccounts = [
   { role: "treasurer", label: "Treasurer", email: "treasurer@greenwood.demo" },
   { role: "owner", label: "Resident owner", email: "resident@greenwood.demo" },
   { role: "tenant", label: "Resident tenant", email: "tenant@greenwood.demo" },
-  { role: "vendor", label: "Vendor", email: "vendor@greenwood.demo" },\n  { role: "direct_staff", label: "Society staff", email: "staff@greenwood.demo" },
+  { role: "vendor", label: "Vendor", email: "vendor@greenwood.demo" },
+  { role: "direct_staff", label: "Society staff", email: "staff@greenwood.demo" },
 ];
 const nav = [
   { label: "WORKSPACE", items: [
