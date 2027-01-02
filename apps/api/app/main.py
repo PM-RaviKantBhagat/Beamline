@@ -12,7 +12,7 @@ from .security import create_access_token, decode_access_token, verify_password
 
 app = FastAPI(title="beamline API", version="0.1.0", openapi_url="/api/v1/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True,
-                   allow_methods=["GET", "POST", "PATCH", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key"])
+                   allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key"])
 bearer = HTTPBearer(auto_error=False)
 
 @app.get("/health")
