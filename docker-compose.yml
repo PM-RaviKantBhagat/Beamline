@@ -39,6 +39,7 @@ services:
       DATABASE_URL: postgresql+psycopg://beamline_app:local-app-password@db:5432/beamline
       AUTH_DATABASE_URL: postgresql+psycopg://beamline_auth:local-auth-password@db:5432/beamline
       SEED_DATABASE_URL: postgresql+psycopg://beamline_owner:local-owner-password@db:5432/beamline
+      APP_ENV: ${APP_ENV:-development}
       JWT_SECRET: local-only-change-this-secret-before-deployment-000000
       CORS_ORIGINS: http://localhost:5173
       BEAMLINE_STORAGE_BACKEND: ${BEAMLINE_STORAGE_BACKEND:-local}
