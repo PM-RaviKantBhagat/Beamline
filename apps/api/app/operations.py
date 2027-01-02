@@ -9,6 +9,18 @@ from .main import current_claims
 
 router = APIRouter(prefix="/api/v1", tags=["core-operations"])
 MANAGER_ROLES = {"manager", "secretary", "president", "security_head"}
+WORK_ORDER_TRANSITIONS = {
+    "offered": {"acknowledged", "declined"},
+    "acknowledged": {"in_progress", "blocked"},
+    "in_progress": {"blocked", "completed"},
+    "blocked": {"in_progress", "completed"},
+    "declined": set(), "completed": set(), "verified": set(), "cancelled": set(),
+}
+
+def can_transition_work_order(current: str, target: str) -> bool:
+    return target in WORK_ORDER_TRANSITIONS.get(current, set())
+
+
 TRANSITIONS = {
     "new": {"triaged", "cancelled"},
     "triaged": {"assigned", "scheduled", "cancelled"},
