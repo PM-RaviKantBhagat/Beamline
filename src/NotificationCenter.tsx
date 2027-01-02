@@ -17,7 +17,7 @@ export default function NotificationCenter() {
  async function markAll(){for(const n of items.filter(x=>!x.read_at)){await markRead(n.id);}}
  const unread=items.filter(n=>!n.read_at).length;
  return <div className="ops-page">
-  <header className="ops-top"><button className="ops-back" onClick={()=>navigate("/manager")}><ArrowLeft size={17}/> Workspace</button><div className="ops-brand">beamline <span>· Notifications</span></div><button className="ops-refresh" onClick={()=>void load()}><RefreshCw size={15}/> Refresh</button></header>
+  <header className="ops-top"><button className="ops-back" onClick={()=>navigate("/")}><ArrowLeft size={17}/> Home</button><div className="ops-brand">beamline <span>· Notifications</span></div><button className="ops-refresh" onClick={()=>void load()}><RefreshCw size={15}/> Refresh</button></header>
   <main className="ops-content">
    <div className="ops-heading"><div><div className="eyebrow">PERSONAL INBOX</div><h1>Notifications</h1><p>Assignment alerts, ticket updates and service escalations for your account.</p></div><button className="ops-primary" disabled={!unread||!!busy} onClick={()=>void markAll()}><CheckCheck size={16}/> Mark all read</button></div>
    <div className="ops-summary"><div><small>Total</small><b>{items.length}</b></div><div><small>Unread</small><b>{unread}</b></div><div><small>Read</small><b>{items.length-unread}</b></div><div><small>Latest</small><b>{items[0]?when(items[0].created_at).split(",")[0]:"—"}</b></div></div>

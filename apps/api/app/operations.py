@@ -554,6 +554,11 @@ def mark_notification_read(notification_id: UUID,claims: dict=Depends(current_cl
     return {"data":dict(row)}
 
 
+def parse_clock_time(value: str):
+    # Browsers send HH:MM; the stored policy is returned as HH:MM:SS. Accept both so it round-trips.
+    return datetime.strptime(value, "%H:%M:%S" if value.count(":") == 2 else "%H:%M").time()
+
+
 class SlaPolicyInput(BaseModel):
     timezone: str = Field(default="Asia/Kolkata", min_length=3, max_length=80)
     business_days: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4, 5], min_length=1, max_length=7)
@@ -599,8 +604,8 @@ def save_sla_policy(payload: SlaPolicyInput, claims: dict = Depends(current_clai
         raise HTTPException(422, "Business days must be unique values from 0 to 6")
     try:
         ZoneInfo(payload.timezone)
-        start = datetime.strptime(payload.business_start, "%H:%M").time()
-        end = datetime.strptime(payload.business_end, "%H:%M").time()
+        start = parse_clock_time(payload.business_start)
+        end = parse_clock_time(payload.business_end)
         holidays = [datetime.strptime(day, "%Y-%m-%d").date() for day in payload.holidays]
     except (ValueError, Exception) as exc:
         if isinstance(exc, HTTPException):

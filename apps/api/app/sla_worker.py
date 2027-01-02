@@ -1,16 +1,14 @@
 """Periodic, tenant-scoped SLA escalation worker."""
 import logging
 import time
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import text
+from .auth_db import AuthSessionLocal
 from .config import settings
 from .db import SessionLocal, set_request_context
 
 logging.basicConfig(level="INFO")
 logger = logging.getLogger("beamline.sla_worker")
 interval_seconds = max(15, settings.sla_worker_interval_seconds)
-discovery_engine = create_engine(settings.seed_database_url, pool_pre_ping=True, future=True)
-DiscoverySession = sessionmaker(bind=discovery_engine, expire_on_commit=False)
 
 
 def evaluate_society(society_id: str, manager_user_id: str) -> dict:
@@ -68,7 +66,8 @@ def evaluate_society(society_id: str, manager_user_id: str) -> dict:
 
 def run_cycle() -> dict:
     totals = {"societies": 0, "checked_tickets": 0, "new_escalations": 0}
-    with DiscoverySession() as db:
+    # Read-only identity role: it can list societies and memberships but cannot write or read tickets.
+    with AuthSessionLocal() as db:
         tenants = db.execute(text("""
           select s.id::text society_id, m.user_id::text manager_user_id
           from societies s join lateral (

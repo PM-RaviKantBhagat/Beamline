@@ -35,6 +35,9 @@ docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/005_session_revocation_and_assignee_notifications.sql
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/005_sla_weekday_normalization.sql
 docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/006_resident_sla_policy_read.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/007_ticket_attachments.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/008_voice_intake.sql
+docker compose exec -T db psql -U beamline_owner -d beamline -v ON_ERROR_STOP=1 < infra/db/migrations/009_voice_intake_owner_updates.sql
 ```
 
 ### 3. Start the API and seed demo data
@@ -57,7 +60,10 @@ npm run dev
 
 Frontend: `http://localhost:5173`; API health: `http://localhost:8000/health`; OpenAPI: `http://localhost:8000/api/v1/openapi.json`.
 
-### Automatic SLA worker\nThe `sla-worker` Compose service evaluates overdue tickets independently of the API every 60 seconds by default. Start it with `docker compose up -d sla-worker`. Configure `SLA_WORKER_INTERVAL_SECONDS` to change the polling interval (minimum 15 seconds). The worker discovers active societies using the backend-only seed connection, then performs ticket reads and escalation writes through the RLS-enforced `beamline_app` connection with society-scoped manager context. The manual `POST /api/v1/operations/sla/evaluate` endpoint remains available.\n\n### Ticket attachments and evidence
+### Automatic SLA worker
+The `sla-worker` Compose service evaluates overdue tickets independently of the API every 60 seconds by default. Start it with `docker compose up -d sla-worker`. Configure `SLA_WORKER_INTERVAL_SECONDS` to change the polling interval (minimum 15 seconds). The worker discovers active societies using the read-only `beamline_auth` connection (`AUTH_DATABASE_URL`), then performs ticket reads and escalation writes through the RLS-enforced `beamline_app` connection with society-scoped manager context. The manual `POST /api/v1/operations/sla/evaluate` endpoint remains available.
+
+### Ticket attachments and evidence
 Residents and authorized society operators can attach JPEG, PNG, WebP, PDF or plain-text evidence to a ticket. The ticket detail screen supports uploading and listing evidence, with authenticated downloads. The API enforces a 10 MB per-file limit, generates opaque storage keys, records SHA-256 checksums and scopes attachment metadata through ticket-level RLS. Local Compose uses a persistent named volume at `/data/beamline/attachments`; set `BEAMLINE_ATTACHMENT_DIR` to change the API storage directory. This filesystem adapter is for local/self-hosted development and a single API storage volume; production multi-replica deployments still need a shared object-storage adapter, malware scanning and retention controls.
 
 ## Database security roles

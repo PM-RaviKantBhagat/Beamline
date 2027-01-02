@@ -19,7 +19,7 @@ services:
     command: ["python", "-m", "app.sla_worker"]
     environment:
       DATABASE_URL: postgresql+psycopg://beamline_app:local-app-password@db:5432/beamline
-      SEED_DATABASE_URL: postgresql+psycopg://beamline_owner:local-owner-password@db:5432/beamline
+      AUTH_DATABASE_URL: postgresql+psycopg://beamline_auth:local-auth-password@db:5432/beamline
       SLA_WORKER_INTERVAL_SECONDS: 60
     depends_on:
       db:
