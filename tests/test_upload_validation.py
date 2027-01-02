@@ -136,3 +136,14 @@ def test_malware_scanner_accepts_clean_and_rejects_infected_results(monkeypatch)
     monkeypatch.setattr(malware.socket, "create_connection", lambda *_a, **_k: infected_client)
     with pytest.raises(malware.MalwareDetected):
         malware.scan_upload(b"infected content")
+
+
+def test_speech_to_text_normalizes_only_provider_supported_file_extensions():
+    import pytest
+    from app.speech_to_text import SpeechToTextUnavailable, provider_filename
+
+    assert provider_filename("recording", "audio/wav") == "recording.wav"
+    assert provider_filename("complaint.wav", "audio/wav") == "complaint.wav"
+    assert provider_filename("voice.aac", "audio/aac") == "voice.aac"
+    with pytest.raises(SpeechToTextUnavailable, match="not supported"):
+        provider_filename("voice-recording", "audio/aac")
