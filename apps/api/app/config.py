@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     demo_mode: bool = True
     demo_password: str = "GreenwoodDemo!2026"
+    sla_worker_interval_seconds: int = 60
 
     @property
     def cors_origin_list(self) -> list[str]:
