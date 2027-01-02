@@ -94,8 +94,21 @@ def test_cors_allows_put_for_sla_policy_updates():
 
 
 def test_p0_deadlines_use_elapsed_time_not_business_calendar():
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timezone
+    from app.operations import calculate_sla_deadline
 
-    start = datetime(2027, 1, 2, 23, 30, tzinfo=timezone.utc)
-    assert start + timedelta(minutes=60) == datetime(2027, 1, 3, 0, 30, tzinfo=timezone.utc)
-    assert start + timedelta(minutes=240) == datetime(2027, 1, 3, 3, 30, tzinfo=timezone.utc)
+    start = datetime(2027, 1, 2, 23, 30, tzinfo=timezone.utc)  # Saturday night
+    response_due = calculate_sla_deadline(start, 60, "P0", "UTC", [0], "09:00", "18:00", [])
+    resolution_due = calculate_sla_deadline(start, 240, "P0", "UTC", [0], "09:00", "18:00", [])
+
+    assert response_due == datetime(2027, 1, 3, 0, 30, tzinfo=timezone.utc)
+    assert resolution_due == datetime(2027, 1, 3, 3, 30, tzinfo=timezone.utc)
+
+
+def test_non_p0_deadlines_still_use_business_calendar():
+    from datetime import datetime, timezone
+    from app.operations import calculate_sla_deadline
+
+    start = datetime(2027, 1, 2, 10, 0, tzinfo=timezone.utc)  # Saturday
+    due = calculate_sla_deadline(start, 60, "P1", "UTC", [0], "09:00", "18:00", [])
+    assert due == datetime(2027, 1, 4, 10, 0, tzinfo=timezone.utc)
