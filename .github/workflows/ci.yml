@@ -57,7 +57,11 @@ jobs:
         run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/004_phase2_sla_escalations.sql
       - name: Apply session revocation and assignee notification migration
         run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_session_revocation_and_assignee_notifications.sql
-      - name: Normalize SLA weekday numbering\n        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_sla_weekday_normalization.sql\n      - name: Allow resident read access to society SLA policy\n        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/006_resident_sla_policy_read.sql\n      - name: Seed synthetic Greenwood Residency
+      - name: Normalize SLA weekday numbering
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_sla_weekday_normalization.sql
+      - name: Allow resident read access to society SLA policy
+        run: PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/006_resident_sla_policy_read.sql
+      - name: Seed synthetic Greenwood Residency
         run: python -m app.demo_seed
         env:
           PYTHONPATH: apps/api
@@ -68,6 +72,9 @@ jobs:
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/003_phase2_core_operations.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/004_phase2_sla_escalations.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_session_revocation_and_assignee_notifications.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_sla_weekday_normalization.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_sla_weekday_normalization.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/006_resident_sla_policy_read.sql
           python -m app.demo_seed
         env:
           PYTHONPATH: apps/api
