@@ -270,6 +270,15 @@ def test_voice_intake_review_conversion_and_recording_access():
     assert duplicate.json()["data"]["ticket"]["id"] == ticket_id
     assert duplicate.json()["meta"]["replayed"] is True
 
+    changed_retry = resident.post(f"{API}/voice-intakes/{intake_id}/ticket", json={
+        "title": "Kitchen ceiling leak instead",
+        "category": "Plumbing",
+        "priority": "P2",
+        "location_scope": "flat",
+        "location_label": "Kitchen",
+    })
+    assert changed_retry.status_code == 409
+
     ticket = resident.get(f"{API}/tickets/{ticket_id}")
     assert ticket.status_code == 200
     assert ticket.json()["data"]["ticket"]["source_channel"] == "voice"
