@@ -14,6 +14,7 @@ from .db import get_db, set_request_context
 from .main import current_claims
 from .object_storage import delete_object, load_object, store_object
 from .malware import MalwareDetected, MalwareScannerUnavailable, scan_upload
+from .retention_policy import retention_deadline
 
 router = APIRouter(prefix="/api/v1", tags=["ticket-attachments"])
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
@@ -94,12 +95,13 @@ async def upload_ticket_attachment(
     try:
         row = db.execute(text("""
           insert into ticket_attachments
-            (society_id,ticket_id,uploaded_by,original_filename,content_type,byte_size,sha256_hex,storage_key)
-          values (:sid,:ticket_id,:uid,:filename,:content_type,:byte_size,:digest,:storage_key)
-          returning id::text,original_filename,content_type,byte_size,sha256_hex,created_at
+            (society_id,ticket_id,uploaded_by,original_filename,content_type,byte_size,sha256_hex,storage_key,retention_until)
+          values (:sid,:ticket_id,:uid,:filename,:content_type,:byte_size,:digest,:storage_key,:retention_until)
+          returning id::text,original_filename,content_type,byte_size,sha256_hex,retention_until,created_at
         """), {"sid": claims["society_id"], "ticket_id": ticket_id, "uid": claims["sub"],
                "filename": filename, "content_type": content_type, "byte_size": len(data),
-               "digest": digest, "storage_key": storage_key}).mappings().one()
+               "digest": digest, "storage_key": storage_key,
+               "retention_until": retention_deadline("BEAMLINE_ATTACHMENT_RETENTION_DAYS")}).mappings().one()
         db.commit()
     except Exception:
         db.rollback()
@@ -114,7 +116,7 @@ def list_ticket_attachments(ticket_id: UUID, claims: dict = Depends(current_clai
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
                         role=claims["role"], flat_id=claims.get("flat_id"))
     rows = db.execute(text("""
-      select a.id::text,a.original_filename,a.content_type,a.byte_size,a.sha256_hex,a.created_at,
+      select a.id::text,a.original_filename,a.content_type,a.byte_size,a.sha256_hex,a.retention_until,a.content_deleted_at,a.created_at,
              coalesce(u.display_name,'Society member') uploaded_by_name
       from ticket_attachments a left join users u on u.id=a.uploaded_by
       where a.ticket_id=:ticket_id order by a.created_at
@@ -129,11 +131,13 @@ def download_ticket_attachment(ticket_id: UUID, attachment_id: UUID,
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
                         role=claims["role"], flat_id=claims.get("flat_id"))
     row = db.execute(text("""
-      select storage_key,original_filename,content_type
+      select storage_key,original_filename,content_type,content_deleted_at
       from ticket_attachments where id=:attachment_id and ticket_id=:ticket_id
     """), {"attachment_id": attachment_id, "ticket_id": ticket_id}).mappings().first()
     if not row:
         raise HTTPException(status_code=404, detail="Attachment not found")
+    if row["content_deleted_at"] is not None:
+        raise HTTPException(status_code=410, detail="Attachment has expired under the society retention policy")
     data = load_object("tickets", row["storage_key"])
     if data is None:
         raise HTTPException(status_code=404, detail="Attachment content is unavailable")
