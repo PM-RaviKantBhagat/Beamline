@@ -458,3 +458,125 @@ def mark_notification_read(notification_id: UUID,claims: dict=Depends(current_cl
     if not row: raise HTTPException(404,"Notification not found")
     db.commit()
     return {"data":dict(row)}
+
+
+class SlaPolicyInput(BaseModel):
+    timezone: str = Field(default="Asia/Kolkata", min_length=3, max_length=80)
+    business_days: list[int] = Field(default_factory=lambda: [1, 2, 3, 4, 5, 6], min_length=1, max_length=7)
+    business_start: str = "09:00"
+    business_end: str = "18:00"
+    holidays: list[str] = Field(default_factory=list, max_length=100)
+    response_minutes_p0: int = Field(default=60, ge=5, le=10080)
+    response_minutes_p1: int = Field(default=240, ge=5, le=10080)
+    response_minutes_p2: int = Field(default=480, ge=5, le=10080)
+    response_minutes_p3: int = Field(default=1440, ge=5, le=10080)
+    resolution_minutes_p0: int = Field(default=240, ge=5, le=43200)
+    resolution_minutes_p1: int = Field(default=720, ge=5, le=43200)
+    resolution_minutes_p2: int = Field(default=1440, ge=5, le=43200)
+    resolution_minutes_p3: int = Field(default=4320, ge=5, le=43200)
+    escalation_minutes: int = Field(default=30, ge=5, le=1440)
+
+
+@router.get("/operations/sla-policy")
+def get_sla_policy(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    row = db.execute(text("""
+      select timezone,business_days,business_start::text,business_end::text,holidays,
+       response_minutes_p0,response_minutes_p1,response_minutes_p2,response_minutes_p3,
+       resolution_minutes_p0,resolution_minutes_p1,resolution_minutes_p2,resolution_minutes_p3,
+       escalation_minutes,updated_at
+      from society_sla_policies where society_id=:sid
+    """), {"sid": claims["society_id"]}).mappings().first()
+    if row:
+        return {"data": dict(row)}
+    return {"data": {"timezone":"Asia/Kolkata","business_days":[1,2,3,4,5,6],
+      "business_start":"09:00:00","business_end":"18:00:00","holidays":[],
+      "response_minutes_p0":60,"response_minutes_p1":240,"response_minutes_p2":480,"response_minutes_p3":1440,
+      "resolution_minutes_p0":240,"resolution_minutes_p1":720,"resolution_minutes_p2":1440,"resolution_minutes_p3":4320,
+      "escalation_minutes":30,"updated_at":None}}
+
+
+@router.put("/operations/sla-policy")
+def save_sla_policy(payload: SlaPolicyInput, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    if claims["role"] not in MANAGER_ROLES:
+        raise HTTPException(403, "Manager permission required")
+    if any(day < 0 or day > 6 for day in payload.business_days) or len(set(payload.business_days)) != len(payload.business_days):
+        raise HTTPException(422, "Business days must be unique values from 0 to 6")
+    try:
+        start = datetime.strptime(payload.business_start, "%H:%M").time()
+        end = datetime.strptime(payload.business_end, "%H:%M").time()
+        holidays = [datetime.strptime(day, "%Y-%m-%d").date() for day in payload.holidays]
+    except ValueError:
+        raise HTTPException(422, "Use HH:MM times and YYYY-MM-DD holiday dates")
+    if start >= end:
+        raise HTTPException(422, "Business end must be after business start")
+    db.execute(text("""
+      insert into society_sla_policies(society_id,timezone,business_days,business_start,business_end,holidays,
+       response_minutes_p0,response_minutes_p1,response_minutes_p2,response_minutes_p3,
+       resolution_minutes_p0,resolution_minutes_p1,resolution_minutes_p2,resolution_minutes_p3,
+       escalation_minutes,updated_by,updated_at)
+      values(:sid,:tz,:days,:start,:end,:holidays,:rp0,:rp1,:rp2,:rp3,:sp0,:sp1,:sp2,:sp3,:escalation,:uid,now())
+      on conflict(society_id) do update set timezone=excluded.timezone,business_days=excluded.business_days,
+       business_start=excluded.business_start,business_end=excluded.business_end,holidays=excluded.holidays,
+       response_minutes_p0=excluded.response_minutes_p0,response_minutes_p1=excluded.response_minutes_p1,
+       response_minutes_p2=excluded.response_minutes_p2,response_minutes_p3=excluded.response_minutes_p3,
+       resolution_minutes_p0=excluded.resolution_minutes_p0,resolution_minutes_p1=excluded.resolution_minutes_p1,
+       resolution_minutes_p2=excluded.resolution_minutes_p2,resolution_minutes_p3=excluded.resolution_minutes_p3,
+       escalation_minutes=excluded.escalation_minutes,updated_by=excluded.updated_by,updated_at=now()
+    """), {"sid":claims["society_id"],"tz":payload.timezone,"days":payload.business_days,"start":start,"end":end,
+      "holidays":holidays,"rp0":payload.response_minutes_p0,"rp1":payload.response_minutes_p1,
+      "rp2":payload.response_minutes_p2,"rp3":payload.response_minutes_p3,
+      "sp0":payload.resolution_minutes_p0,"sp1":payload.resolution_minutes_p1,
+      "sp2":payload.resolution_minutes_p2,"sp3":payload.resolution_minutes_p3,
+      "escalation":payload.escalation_minutes,"uid":claims["sub"]})
+    db.commit()
+    return get_sla_policy(claims, db)
+
+
+@router.post("/operations/sla/evaluate")
+def evaluate_sla(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    if claims["role"] not in MANAGER_ROLES:
+        raise HTTPException(403, "Manager permission required")
+    rows = db.execute(text("""
+      select t.id::text,t.ticket_number,t.title,t.reporter_user_id::text reporter_user_id,
+       t.response_due_at,t.resolution_due_at,t.status,
+       case when t.response_due_at < now() and t.status in ('new','triaged','reopened') then 'response_overdue'
+            when t.resolution_due_at < now() and t.status not in ('closed','cancelled','resolved_pending_confirmation') then 'resolution_overdue'
+       end escalation_type,
+       case when t.response_due_at < now() and t.status in ('new','triaged','reopened') then t.response_due_at
+            else t.resolution_due_at end due_at
+      from tickets t where t.society_id=:sid
+       and ((t.response_due_at < now() and t.status in ('new','triaged','reopened'))
+         or (t.resolution_due_at < now() and t.status not in ('closed','cancelled','resolved_pending_confirmation')))
+    """), {"sid":claims["society_id"]}).mappings().all()
+    created = 0
+    for row in rows:
+        escalation = db.execute(text("""
+          insert into ticket_escalations(society_id,ticket_id,escalation_type,due_at)
+          values(:sid,cast(:tid as uuid),:kind,:due)
+          on conflict(ticket_id,escalation_type) do nothing returning id::text
+        """), {"sid":claims["society_id"],"tid":row["id"],"kind":row["escalation_type"],"due":row["due_at"]}).first()
+        if not escalation:
+            continue
+        created += 1
+        db.execute(text("""
+          insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,message,visibility)
+          values(:sid,cast(:tid as uuid),:uid,'sla_escalated',:message,'internal')
+        """), {"sid":claims["society_id"],"tid":row["id"],"uid":claims["sub"],
+          "message":f"{row['escalation_type'].replace('_',' ').title()} · ticket #{row['ticket_number']}"})
+        recipients = db.execute(text("""
+          select distinct user_id::text from memberships
+          where society_id=:sid and status='active' and role in ('manager','secretary','president')
+        """), {"sid":claims["society_id"]}).scalars().all()
+        for recipient in recipients:
+            db.execute(text("""
+              insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+              values(:sid,cast(:uid as uuid),:title,:body,'sla','ticket',cast(:tid as uuid))
+            """), {"sid":claims["society_id"],"uid":recipient,
+              "title":f"SLA escalation · Ticket #{row['ticket_number']}",
+              "body":f"{row['title']} has exceeded its {row['escalation_type'].replace('_',' ')} target.",
+              "tid":row["id"]})
+    db.commit()
+    return {"data":{"new_escalations":created,"checked_tickets":len(rows)}}
