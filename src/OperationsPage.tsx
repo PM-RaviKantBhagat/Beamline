@@ -1,6 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Plus, RefreshCw, Search, Clock3, AlertTriangle, CheckCircle2, CircleDot, X } from "lucide-react";
 import { api, API_BASE } from "./lib/api";
+import {
+  deleteOfflineTicketDraft,
+  listOfflineTicketDrafts,
+  saveOfflineTicketDraft,
+  updateOfflineTicketDraftError,
+  type OfflineTicketDraft,
+  type TicketDraftPayload,
+} from "./lib/offlineTicketQueue";
 
 type Ticket = {
  id:string; ticket_number:number; title:string; description:string; category:string; priority:string; status:string;
@@ -18,10 +26,12 @@ const label=(s:string)=>s.replaceAll("_"," ");
 const date=(v:string|null)=>v?new Date(v).toLocaleString("en-IN",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}):"Not set";
 const priorityClass=(p:string)=>p==="P0"?"p0":p==="P1"?"p1":p==="P2"?"p2":"p3";
 
-export default function OperationsPage({role}:{role:string}) {
+export default function OperationsPage({role,userId}:{role:string;userId:string}) {
  const [tickets,setTickets]=useState<Ticket[]>([]),[selected,setSelected]=useState<Ticket|null>(null),[events,setEvents]=useState<Event[]>([]),[workOrders,setWorkOrders]=useState<WorkOrder[]>([]),[attachments,setAttachments]=useState<Attachment[]>([]);
  const [filter,setFilter]=useState("all"),[query,setQuery]=useState(""),[loading,setLoading]=useState(true),[error,setError]=useState("");
  const [creating,setCreating]=useState(false),[saving,setSaving]=useState(false);
+ const [offlineDrafts,setOfflineDrafts]=useState<OfflineTicketDraft[]>([]);
+ const syncingDrafts=useRef(false);
  const [title,setTitle]=useState(""),[description,setDescription]=useState(""),[category,setCategory]=useState("Plumbing"),[priority,setPriority]=useState("P2"),[location,setLocation]=useState(""),[locationScope,setLocationScope]=useState(["owner","tenant"].includes(role)?"flat":"common_area");
  const [update,setUpdate]=useState("");
  const [similarTickets,setSimilarTickets]=useState<SimilarTicket[]>([]),[incidentSelection,setIncidentSelection]=useState<string[]>([]),[incidentTitle,setIncidentTitle]=useState("Repeat service issue");
@@ -37,9 +47,79 @@ export default function OperationsPage({role}:{role:string}) {
  // Mount-time bootstrap: later mutations call load() directly to refresh the current ticket view.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  useEffect(()=>{void load();if(manager){api<{data:{staff:{id:string;name:string;role:string}[];vendors:{id:string;name:string;category:string}[]}}>("/operations/assignees").then(r=>setAssignees(r.data)).catch(e=>setError(e instanceof Error?e.message:"Unable to load assignees"));}},[]);
+
+ useEffect(()=>{
+  let active=true;
+  const refresh=async()=>{
+    try { const drafts=await listOfflineTicketDrafts(userId); if(active) setOfflineDrafts(drafts); }
+    catch(e){ if(active) setError(e instanceof Error?e.message:"Unable to read locally saved complaints"); }
+  };
+  const sync=async()=>{
+    if(!navigator.onLine||syncingDrafts.current)return;
+    syncingDrafts.current=true;
+    try {
+      const drafts=await listOfflineTicketDrafts(userId);
+      for(const draft of drafts){
+        try {
+          await api("/tickets",{method:"POST",headers:{"Idempotency-Key":draft.idempotencyKey},body:JSON.stringify(draft.payload)});
+          await deleteOfflineTicketDraft(draft.id);
+        } catch(e) {
+          const message=e instanceof Error?e.message:"Unable to sync this complaint";
+          await updateOfflineTicketDraftError(draft.id,message).catch(()=>undefined);
+          if(e instanceof TypeError||!navigator.onLine) break;
+        }
+      }
+      const remaining=await listOfflineTicketDrafts(userId);
+      if(active) setOfflineDrafts(remaining);
+      if(remaining.length<drafts.length&&active) void load();
+    } catch(e) {
+      if(active) setError(e instanceof Error?e.message:"Unable to sync saved complaints");
+    } finally { syncingDrafts.current=false; }
+  };
+  const online=()=>{void sync();};
+  void refresh();
+  if(navigator.onLine) void sync();
+  window.addEventListener("online",online);
+  return ()=>{active=false;window.removeEventListener("online",online);};
+ },[userId]);
  const filtered=useMemo(()=>tickets.filter(t=>(filter==="all"||t.status===filter)&&(`${t.ticket_number} ${t.title} ${t.category} ${t.location_label||""}`).toLowerCase().includes(query.toLowerCase())),[tickets,filter,query]);
  async function openTicket(t:Ticket){setSelected(t);setEvents([]);setWorkOrders([]);setAttachments([]);setSimilarTickets([]);setIncidentSelection([]);try{const d=await api<{data:{ticket:Ticket;events:Event[];work_orders:WorkOrder[]}}>(`/tickets/${t.id}`);setSelected(d.data.ticket);setEvents(d.data.events);setWorkOrders(d.data.work_orders||[]);const a=await api<{data:Attachment[]}>(`/tickets/${t.id}/attachments`);setAttachments(a.data);if(manager){const s=await api<{data:SimilarTicket[]}>(`/tickets/${t.id}/similar`);setSimilarTickets(s.data);}}catch(e){setError(e instanceof Error?e.message:"Unable to open ticket");}}
- async function create(){setSaving(true);setError("");try{await api("/tickets",{method:"POST",body:JSON.stringify({title,description,category,priority,location_scope:locationScope,location_label:location||(locationScope==="flat"?"Inside my flat":"Society common area")})});setCreating(false);setTitle("");setDescription("");setLocation("");await load();}catch(e){setError(e instanceof Error?e.message:"Unable to create ticket");}finally{setSaving(false);}}
+ async function create(){
+  setSaving(true);setError("");
+  const payload:TicketDraftPayload = {
+    title,description,category,priority,
+    location_scope:locationScope as "flat"|"common_area",
+    location_label:location||(locationScope==="flat"?"Inside my flat":"Society common area")
+  };
+  const idempotencyKey = "ticket-" + crypto.randomUUID();
+  try {
+    if (!navigator.onLine) {
+      const draft = await saveOfflineTicketDraft(userId,idempotencyKey,payload);
+      setOfflineDrafts(current=>[...current,draft]);
+      setCreating(false);setTitle("");setDescription("");setLocation("");
+      setError("Complaint saved on this device. It will be submitted automatically when you reconnect.");
+      return;
+    }
+    try {
+      await api("/tickets",{method:"POST",headers:{"Idempotency-Key":idempotencyKey},body:JSON.stringify(payload)});
+      setCreating(false);setTitle("");setDescription("");setLocation("");
+      await load();
+    } catch (requestError) {
+      if (requestError instanceof TypeError || !navigator.onLine) {
+        const draft = await saveOfflineTicketDraft(userId,idempotencyKey,payload);
+        setOfflineDrafts(current=>[...current,draft]);
+        setCreating(false);setTitle("");setDescription("");setLocation("");
+        setError("Connection interrupted. Your complaint is saved on this device and will retry automatically.");
+      } else {
+        throw requestError;
+      }
+    }
+  } catch(e) {
+    setError(e instanceof Error?e.message:"Unable to create or save the complaint");
+  } finally {
+    setSaving(false);
+  }
+}
  async function transition(to_status:string){if(!selected)return;setSaving(true);setError("");try{await api(`/tickets/${selected.id}/transition`,{method:"POST",body:JSON.stringify({to_status,reason:update||null,resident_update:update||null})});setUpdate("");await load();}catch(e){setError(e instanceof Error?e.message:"Unable to update ticket");}finally{setSaving(false);}}
 
  async function createIncident(){if(!selected)return;setSaving(true);setError("");try{const ids=[selected.id,...incidentSelection];await api("/incidents",{method:"POST",body:JSON.stringify({title:incidentTitle,category:selected.category,summary:"Potential repeat issue group created from similar ticket review.",ticket_ids:ids})});setIncidentSelection([]);const s=await api<{data:SimilarTicket[]}>(`/tickets/${selected.id}/similar`);setSimilarTickets(s.data);}catch(e){setError(e instanceof Error?e.message:"Unable to create incident");}finally{setSaving(false);}}
@@ -55,6 +135,12 @@ export default function OperationsPage({role}:{role:string}) {
   <main className="ops-content">
    <div className="ops-heading"><div><div className="eyebrow">PHASE 02 · CORE OPERATIONS</div><h1>Tickets & service requests</h1><p>One issue, one accountable owner, one traceable lifecycle.</p></div><div className="ops-heading-actions"><label className="ops-secondary">Voice complaint<input type="file" accept="audio/*" disabled={voiceBusy} onChange={e=>{const file=e.target.files?.[0];if(file)void uploadVoice(file);e.currentTarget.value="";}}/></label><button className="ops-primary" onClick={()=>setCreating(true)}><Plus size={16}/> New complaint</button></div></div>
    {error&&<div className="ops-error"><AlertTriangle size={16}/>{error}</div>}
+   {offlineDrafts.length>0&&<section className="panel" style={{padding:18,marginBottom:18}} aria-live="polite">
+    <div className="timeline-head"><h3>Saved on this device · {offlineDrafts.length}</h3><span>{navigator.onLine?"Syncing when connected":"Waiting for connection"}</span></div>
+    <p className="modal-note">These complaint drafts are stored in this browser for up to 7 days. They are private to your signed-in account on this device and are submitted with an idempotency key when the connection returns.</p>
+    {offlineDrafts.map(draft=><div key={draft.id} className="resident-update"><b>{draft.payload.title}</b><p>{draft.payload.category} · {label(draft.payload.location_scope)} · Saved {new Date(draft.createdAt).toLocaleString("en-IN")}</p>{draft.lastError&&<small>{draft.lastError}</small>}</div>)}
+    {navigator.onLine&&<div className="action-buttons"><button onClick={()=>window.dispatchEvent(new Event("online"))}>Retry sync now</button></div>}
+   </section>}
    {voiceIntake&&<section className="panel detail-actions voice-intake-panel"><div className="timeline-head"><h3>Voice complaint intake</h3><span>{voiceIntake.original_filename} · transcription pending manual review</span></div><p className="modal-note">Audio is stored securely. Automatic speech-to-text is not configured yet, so review or enter the transcript below before creating the ticket.</p><p><a href={`${API_BASE}/voice-intakes/${voiceIntake.id}/download`} target="_blank" rel="noreferrer">Play or download original recording</a></p><label>Complaint transcript<textarea value={voiceTranscript} onChange={e=>setVoiceTranscript(e.target.value)} placeholder="Enter the words from the voice recording…"/></label><label>Ticket title<input value={voiceTitle} onChange={e=>setVoiceTitle(e.target.value)}/></label><label>Category<select value={voiceCategory} onChange={e=>setVoiceCategory(e.target.value)}>{["Plumbing","Electrical","Lift","Housekeeping","Water supply","Garbage","Security","Common area","Fire / life safety","Carpentry","Civil / masonry","Other"].map(x=><option key={x}>{x}</option>)}</select></label><div className="action-buttons"><button disabled={voiceBusy||voiceTranscript.trim().length<8} onClick={()=>void saveVoiceTranscript()}>Save transcript</button><button disabled={voiceBusy||voiceTranscript.trim().length<8||voiceTitle.trim().length<4} onClick={()=>void convertVoiceToTicket()}>Create ticket from voice</button><button disabled={voiceBusy} onClick={()=>setVoiceIntake(null)}>Cancel</button></div></section>}
    <div className="ops-summary"><div><small>Visible tickets</small><b>{tickets.length}</b></div><div><small>Open</small><b>{tickets.filter(t=>!["closed","cancelled"].includes(t.status)).length}</b></div><div><small>Critical</small><b>{tickets.filter(t=>t.priority==="P0"&&!["closed","cancelled"].includes(t.status)).length}</b></div><div><small>Awaiting confirmation</small><b>{tickets.filter(t=>t.status==="resolved_pending_confirmation").length}</b></div></div>
    <div className="ops-layout">
