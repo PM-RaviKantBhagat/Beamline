@@ -47,9 +47,10 @@ Last updated: 2027-01-02
 ## Phase 2 remaining work — do not mark complete
 - Validate worker operations under production service supervision, including alerting, graceful shutdown and multi-tenant failure recovery.
 - Ticket attachment upload/list/download and tenant-scoped metadata are implemented with local persistent-volume storage. Server-side file-signature validation now rejects MIME-spoofed JPEG, PNG, WebP, PDF and UTF-8 text uploads; production shared object storage, malware scanning and retention remain.
-- Voice audio intake, transcript review and conversion into a ticket are implemented. Audio container/frame signatures are validated server-side, and authorized users can replay/download the original recording. Automatic speech recognition provider integration remains.
+- Voice audio intake, transcript review and conversion into a ticket are implemented. Audio container/frame signatures are validated server-side, authorized users can replay/download the original recording, and a database-backed conversion claim prevents concurrent duplicate ticket creation (migration 011). Automatic speech recognition provider integration remains.
 - Added PostgreSQL trigram-based similar-ticket suggestions, manager-reviewed incident grouping, ticket-to-incident links and incident status updates. Automatic merges are intentionally disabled; a manager must review and group tickets.
-- Added unit tests for accepted/rejected attachment and audio signatures. CI now applies migrations 008–010 and re-applies them during repeatability verification.
+- Added unit tests for accepted/rejected attachment and audio signatures, plus API integration tests for voice upload, recording access, transcript review, ticket conversion, duplicate conversion rejection and MIME spoofing. CI now applies migrations 008–011 and re-applies them during repeatability verification.
+- Added manager-only incident detail retrieval and ticket-linked internal audit events for incident status changes; integration coverage exercises grouping, duplicate rejection, detail visibility and lifecycle events.
 - Complete resident PWA/offline behaviour, resident notification preferences and full own-flat/common-area ticket intake.
 - Add end-to-end API/RLS tests for resident privacy, cross-flat isolation, vendor assignment boundaries, state transitions, incident visibility and notification ownership.
 - Confirm the expanded CI workflow passes on the latest branch head, including migrations 008–010, repeatability, RLS smoke tests and upload-validation tests.
