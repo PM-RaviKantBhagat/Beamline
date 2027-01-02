@@ -46,6 +46,25 @@ def voice_path(key: str) -> Path:
     return VOICE_DIR / key
 
 
+def matches_audio_signature(content_type: str, data: bytes) -> bool:
+    """Check common container/frame signatures instead of trusting browser MIME."""
+    if content_type in {"audio/wav", "audio/x-wav"}:
+        return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+    if content_type == "audio/webm":
+        return data.startswith(b"\x1a\x45\xdf\xa3")
+    if content_type == "audio/ogg":
+        return data.startswith(b"OggS")
+    if content_type == "audio/flac":
+        return data.startswith(b"fLaC")
+    if content_type == "audio/mp4":
+        return len(data) >= 12 and data[4:8] == b"ftyp"
+    if content_type == "audio/mpeg":
+        return data.startswith(b"ID3") or (len(data) >= 2 and data[0] == 0xff and data[1] & 0xe0 == 0xe0)
+    if content_type == "audio/aac":
+        return len(data) >= 2 and data[0] == 0xff and data[1] & 0xf6 == 0xf0
+    return False
+
+
 @router.post("/voice-intakes", status_code=201)
 async def create_voice_intake(file: UploadFile = File(...),
                               claims: dict = Depends(current_claims),
@@ -60,6 +79,8 @@ async def create_voice_intake(file: UploadFile = File(...),
         raise HTTPException(status_code=422, detail="The audio recording is empty")
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="Audio recording exceeds 25 MB")
+    if not matches_audio_signature(content_type, data):
+        raise HTTPException(status_code=415, detail="The file contents do not match a supported audio format")
     key = uuid4().hex
     target = voice_path(key)
     VOICE_DIR.mkdir(parents=True, exist_ok=True)
@@ -140,3 +161,22 @@ def convert_voice_intake_to_ticket(intake_id: UUID, payload: VoiceTicketInput,
                {"ticket":ticket_id,"id":intake_id})
     db.commit()
     return {"data":{"voice_intake_id":str(intake_id),"ticket":result["data"]}}
+
+
+@router.get("/voice-intakes/{intake_id}/download")
+def download_voice_intake(intake_id: UUID, claims: dict = Depends(current_claims),
+                          db: Session = Depends(get_db)):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
+    row = db.execute(text("""
+      select storage_key,original_filename,content_type
+      from voice_intakes where id=:id
+    """), {"id": intake_id}).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Voice intake not found")
+    target = voice_path(row["storage_key"])
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Voice recording content is unavailable")
+    from fastapi.responses import FileResponse
+    return FileResponse(target, media_type=row["content_type"], filename=row["original_filename"],
+                        content_disposition_type="attachment")
