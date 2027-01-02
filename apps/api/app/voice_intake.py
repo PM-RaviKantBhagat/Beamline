@@ -1,5 +1,4 @@
 import hashlib
-import os
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -20,8 +19,6 @@ ALLOWED_AUDIO_TYPES = {
     "audio/webm", "audio/wav", "audio/x-wav", "audio/mpeg",
     "audio/mp4", "audio/ogg", "audio/aac", "audio/flac",
 }
-ROOT = Path(os.getenv("BEAMLINE_ATTACHMENT_DIR", "/data/beamline/attachments")).resolve()
-VOICE_DIR = (ROOT / "voice").resolve()
 
 
 class TranscriptInput(BaseModel):
@@ -40,12 +37,6 @@ def safe_audio_name(name: str) -> str:
     value = Path(name or "voice-complaint").name
     cleaned = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in value)
     return cleaned.strip("._")[:180] or "voice-complaint"
-
-
-def voice_path(key: str) -> Path:
-    if len(key) != 32 or any(ch not in "0123456789abcdef" for ch in key):
-        raise HTTPException(status_code=404, detail="Voice intake not found")
-    return VOICE_DIR / key
 
 
 def matches_audio_signature(content_type: str, data: bytes) -> bool:
