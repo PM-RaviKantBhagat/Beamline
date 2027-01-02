@@ -490,3 +490,45 @@ def test_ticket_creation_idempotency_replays_same_ticket_and_rejects_payload_cha
 
     invalid = resident.post(f"{API}/tickets", json=body, headers={"Idempotency-Key": "bad key"})
     assert invalid.status_code == 422
+
+
+def test_voice_conversion_retry_reuses_ticket_after_link_step_interruption(monkeypatch):
+    from app import voice_intake
+
+    resident = sign_in("owner", "resident")
+    upload = resident.post(f"{API}/voice-intakes", files={
+        "file": ("leak.wav", b"RIFFxxxxWAVE" + b"audio payload", "audio/wav")
+    })
+    assert upload.status_code == 201, upload.text
+    intake_id = upload.json()["data"]["id"]
+    assert resident.put(f"{API}/voice-intakes/{intake_id}/transcript", json={
+        "transcript": "Water is leaking continuously below the bathroom sink."
+    }).status_code == 200
+
+    payload = {
+        "title": "Bathroom sink leak",
+        "category": "Plumbing",
+        "priority": "P2",
+        "location_scope": "flat",
+        "location_label": "Bathroom",
+    }
+    original_create_ticket = voice_intake.create_ticket
+    created_ids = []
+
+    def create_then_interrupt(*args, **kwargs):
+        result = original_create_ticket(*args, **kwargs)
+        created_ids.append(result["data"]["id"])
+        raise RuntimeError("simulated interruption after ticket commit")
+
+    monkeypatch.setattr(voice_intake, "create_ticket", create_then_interrupt)
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        resident.post(f"{API}/voice-intakes/{intake_id}/ticket", json=payload)
+
+    monkeypatch.setattr(voice_intake, "create_ticket", original_create_ticket)
+    retry = resident.post(f"{API}/voice-intakes/{intake_id}/ticket", json=payload)
+    assert retry.status_code == 201, retry.text
+    ticket_id = retry.json()["data"]["ticket"]["id"]
+    assert ticket_id == created_ids[0]
+    assert audit_actions(ticket_id).count("ticket.create") == 1
+    intake = resident.get(f"{API}/voice-intakes").json()["data"]
+    assert next(row for row in intake if row["id"] == intake_id)["ticket_id"] == ticket_id
