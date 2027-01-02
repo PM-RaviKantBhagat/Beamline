@@ -1328,3 +1328,82 @@ def test_vendors_only_see_and_update_their_own_assigned_work():
     assert vendor_one.post(f"{API}/work-orders/{work_one}/respond", json={
         "action": "acknowledge"
     }).status_code == 200
+
+
+def test_file_retention_worker_removes_due_binaries_and_keeps_audit_metadata(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from app import retention_worker
+
+    resident = sign_in("owner", "resident")
+    manager = sign_in("manager", "manager")
+    resident_claims = decode_access_token(resident.cookies["beamline_session"])
+    manager_claims = decode_access_token(manager.cookies["beamline_session"])
+    ticket_id = create_ticket(resident)
+    attachment_id = str(uuid4())
+    voice_intake_id = str(uuid4())
+    attachment_key = uuid4().hex
+    voice_key = uuid4().hex
+    expired_at = datetime.now(timezone.utc) - timedelta(days=1)
+
+    with SessionLocal() as db:
+        set_request_context(db, user_id=manager_claims["sub"], society_id=manager_claims["society_id"],
+                            role="manager")
+        db.execute(text("""
+          insert into ticket_attachments(
+            id,society_id,ticket_id,uploaded_by,original_filename,content_type,byte_size,
+            sha256_hex,storage_key,retention_until
+          ) values (
+            cast(:id as uuid),cast(:sid as uuid),cast(:ticket as uuid),cast(:uid as uuid),
+            'old-evidence.txt','text/plain',12,repeat('a',64),:key,:expires
+          )
+        """), {
+            "id":attachment_id,"sid":manager_claims["society_id"],"ticket":ticket_id,
+            "uid":manager_claims["sub"],"key":attachment_key,"expires":expired_at,
+        })
+        db.commit()
+
+    with SessionLocal() as db:
+        set_request_context(db, user_id=resident_claims["sub"], society_id=resident_claims["society_id"],
+                            role="owner", flat_id=resident_claims.get("flat_id"))
+        db.execute(text("""
+          insert into voice_intakes(
+            id,society_id,submitted_by,storage_key,original_filename,content_type,byte_size,
+            sha256_hex,retention_until
+          ) values (
+            cast(:id as uuid),cast(:sid as uuid),cast(:uid as uuid),:key,
+            'old-voice.wav','audio/wav',16,repeat('b',64),:expires
+          )
+        """), {
+            "id":voice_intake_id,"sid":resident_claims["society_id"],"uid":resident_claims["sub"],
+            "key":voice_key,"expires":expired_at,
+        })
+        db.commit()
+
+    deleted = []
+    monkeypatch.setattr(retention_worker, "delete_object",
+                        lambda namespace, key: deleted.append((namespace, key)))
+    result = retention_worker.process_society(manager_claims["society_id"], manager_claims["sub"])
+    assert result == {"checked": 2, "deleted": 2, "failed": 0}
+    assert set(deleted) == {("tickets", attachment_key), ("voice", voice_key)}
+
+    with SessionLocal() as db:
+        set_request_context(db, user_id=manager_claims["sub"], society_id=manager_claims["society_id"],
+                            role="manager")
+        attachment = db.execute(text("""
+          select content_deleted_at from ticket_attachments where id=cast(:id as uuid)
+        """), {"id":attachment_id}).scalar_one()
+        voice = db.execute(text("""
+          select content_deleted_at from voice_intakes where id=cast(:id as uuid)
+        """), {"id":voice_intake_id}).scalar_one()
+        events = db.execute(text("""
+          select file_kind from file_retention_events where file_id in (cast(:a as uuid),cast(:v as uuid))
+        """), {"a":attachment_id,"v":voice_intake_id}).scalars().all()
+    assert attachment is not None
+    assert voice is not None
+    assert sorted(events) == ["ticket_attachment", "voice_recording"]
+
+    assert resident.get(
+        f"{API}/tickets/{ticket_id}/attachments/{attachment_id}/download"
+    ).status_code == 410
+    assert resident.get(f"{API}/voice-intakes/{voice_intake_id}/download").status_code == 410
