@@ -167,7 +167,7 @@ def convert_voice_intake_to_ticket(intake_id: UUID, payload: VoiceTicketInput,
         location_scope=payload.location_scope, location_label=payload.location_label,
         source_channel="voice")
     try:
-        result = create_ticket(ticket_payload, claims, db, None)
+        result = create_ticket(ticket_payload, claims, db, f"voice-intake-{intake_id}")
     except Exception:
         # Release the claim when ticket creation failed, allowing a safe retry.
         db.rollback()
