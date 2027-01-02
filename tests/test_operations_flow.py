@@ -222,3 +222,66 @@ def test_manager_can_group_repeat_tickets_and_audit_incident_lifecycle():
 
     assert resident.get(f"{API}/incidents/{incident_id}").status_code == 403
     assert resident.get(f"{API}/tickets/{first}/similar").status_code == 403
+
+
+
+def test_voice_intake_review_conversion_and_recording_access():
+    resident = sign_in("owner", "resident")
+    upload = resident.post(f"{API}/voice-intakes", files={
+        "file": ("sink-leak.wav", b"RIFFxxxxWAVE" + b"audio payload", "audio/wav")
+    })
+    assert upload.status_code == 201, upload.text
+    intake_id = upload.json()["data"]["id"]
+
+    recording = resident.get(f"{API}/voice-intakes/{intake_id}/download")
+    assert recording.status_code == 200
+    assert recording.content.startswith(b"RIFF")
+
+    transcript = resident.put(f"{API}/voice-intakes/{intake_id}/transcript", json={
+        "transcript": "Water is leaking continuously below the kitchen sink."
+    })
+    assert transcript.status_code == 200
+
+    created = resident.post(f"{API}/voice-intakes/{intake_id}/ticket", json={
+        "title": "Kitchen sink water leak",
+        "category": "Plumbing",
+        "priority": "P2",
+        "location_scope": "flat",
+        "location_label": "Kitchen",
+    })
+    assert created.status_code == 201, created.text
+    ticket_id = created.json()["data"]["ticket"]["id"]
+
+    duplicate = resident.post(f"{API}/voice-intakes/{intake_id}/ticket", json={
+        "title": "Kitchen sink water leak",
+        "category": "Plumbing",
+        "priority": "P2",
+        "location_scope": "flat",
+        "location_label": "Kitchen",
+    })
+    assert duplicate.status_code == 409
+
+    ticket = resident.get(f"{API}/tickets/{ticket_id}")
+    assert ticket.status_code == 200
+    assert ticket.json()["data"]["ticket"]["source_channel"] == "voice"
+    assert "Water is leaking continuously" in ticket.json()["data"]["ticket"]["description"]
+
+    other_resident = sign_in("tenant", "tenant")
+    assert other_resident.get(f"{API}/voice-intakes/{intake_id}/download").status_code == 404
+    assert sign_in("manager", "manager").get(
+        f"{API}/voice-intakes/{intake_id}/download"
+    ).status_code == 200
+
+
+def test_upload_endpoints_reject_mime_spoofing():
+    resident = sign_in("owner", "resident")
+    voice = resident.post(f"{API}/voice-intakes", files={
+        "file": ("fake.wav", b"<html>not audio</html>", "audio/wav")
+    })
+    assert voice.status_code == 415
+
+    ticket_id = create_ticket(resident)
+    evidence = resident.post(f"{API}/tickets/{ticket_id}/attachments", files={
+        "file": ("fake.png", b"<html>not an image</html>", "image/png")
+    })
+    assert evidence.status_code == 415
