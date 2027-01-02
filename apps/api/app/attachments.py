@@ -131,4 +131,6 @@ def download_ticket_attachment(ticket_id: UUID, attachment_id: UUID,
     if not target.is_file():
         raise HTTPException(status_code=404, detail="Attachment content is unavailable")
     return FileResponse(target, media_type=row["content_type"],
-                        filename=row["original_filename"], content_disposition_type="attachment")
+                        filename=row["original_filename"], content_disposition_type="attachment",
+                        headers={"Cache-Control": "private, no-store",
+                                 "X-Content-Type-Options": "nosniff"})
