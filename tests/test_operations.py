@@ -12,7 +12,8 @@ def test_ticket_lifecycle_has_expected_terminal_and_reopen_paths():
 
 def test_core_operations_routes_are_registered():
     paths = app.openapi()["paths"]
-    assert "/api/v1/operations/command-center" in paths\n    assert "/api/v1/operations/assignees" in paths
+    assert "/api/v1/operations/command-center" in paths
+    assert "/api/v1/operations/assignees" in paths
     assert "/api/v1/operations/sla-policy" in paths
     assert "/api/v1/operations/sla/evaluate" in paths
     assert "/api/v1/notifications" in paths
