@@ -53,6 +53,10 @@ begin
   if cross_flat_count <> 0 then raise exception 'Cross-flat access leaked a different flat'; end if;
   select count(*) into other_membership_count from memberships where user_id=current_setting('test.other_user_id')::uuid;
   if other_membership_count <> 0 then raise exception 'Tenant-to-owner membership access leaked % rows', other_membership_count; end if;
+  -- Residents may read only their own society SLA policy.
+  if (exists (select 1 from society_sla_policies where society_id=current_setting('test.society_two')::uuid)) then
+    raise exception 'Resident can read another society SLA policy';
+  end if;
   select count(*) into committee_doc_count from knowledge_documents where visibility='committee';
   if committee_doc_count <> 0 then raise exception 'Resident can read committee-only documents'; end if;
 
