@@ -5,12 +5,13 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .db import get_db, set_request_context
 from .main import current_claims
+from .object_storage import delete_object, load_object, store_object
 
 router = APIRouter(prefix="/api/v1", tags=["ticket-attachments"])
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
@@ -79,9 +80,7 @@ async def upload_ticket_attachment(
     if not matches_file_signature(content_type, data):
         raise HTTPException(status_code=415, detail="The file contents do not match the declared evidence type")
     storage_key = uuid4().hex
-    target = attachment_path(storage_key)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
+    store_object("tickets", storage_key, data, content_type)
     filename = safe_filename(file.filename or "attachment")
     digest = hashlib.sha256(data).hexdigest()
     try:
@@ -96,7 +95,7 @@ async def upload_ticket_attachment(
         db.commit()
     except Exception:
         db.rollback()
-        target.unlink(missing_ok=True)
+        delete_object("tickets", storage_key)
         raise
     return {"data": dict(row)}
 
@@ -127,10 +126,11 @@ def download_ticket_attachment(ticket_id: UUID, attachment_id: UUID,
     """), {"attachment_id": attachment_id, "ticket_id": ticket_id}).mappings().first()
     if not row:
         raise HTTPException(status_code=404, detail="Attachment not found")
-    target = attachment_path(row["storage_key"])
-    if not target.is_file():
+    data = load_object("tickets", row["storage_key"])
+    if data is None:
         raise HTTPException(status_code=404, detail="Attachment content is unavailable")
-    return FileResponse(target, media_type=row["content_type"],
-                        filename=row["original_filename"], content_disposition_type="attachment",
-                        headers={"Cache-Control": "private, no-store",
-                                 "X-Content-Type-Options": "nosniff"})
+    return Response(content=data, media_type=row["content_type"], headers={
+        "Content-Disposition": "attachment; filename=" + row["original_filename"],
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
