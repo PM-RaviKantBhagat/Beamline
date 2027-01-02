@@ -588,14 +588,17 @@ def evaluate_sla(claims: dict = Depends(current_claims), db: Session = Depends(g
     rows = db.execute(text("""
       select t.id::text,t.ticket_number,t.title,t.reporter_user_id::text reporter_user_id,
        t.response_due_at,t.resolution_due_at,t.status,
-       case when t.response_due_at < now() and t.status in ('new','triaged','reopened') then 'response_overdue'
-            when t.resolution_due_at < now() and t.status not in ('closed','cancelled','resolved_pending_confirmation') then 'resolution_overdue'
+       case when t.response_due_at + make_interval(mins => coalesce(p.escalation_minutes,30)) < now() and t.status in ('new','triaged','reopened') then 'response_overdue'
+            when t.resolution_due_at + make_interval(mins => coalesce(p.escalation_minutes,30)) < now()
+             and t.status not in ('closed','cancelled','resolved_pending_confirmation','waiting_for_parts','waiting_for_resident','waiting_for_approval') then 'resolution_overdue'
        end escalation_type,
-       case when t.response_due_at < now() and t.status in ('new','triaged','reopened') then t.response_due_at
+       case when t.response_due_at + make_interval(mins => coalesce(p.escalation_minutes,30)) < now() and t.status in ('new','triaged','reopened') then t.response_due_at
             else t.resolution_due_at end due_at
-      from tickets t where t.society_id=:sid
-       and ((t.response_due_at < now() and t.status in ('new','triaged','reopened'))
-         or (t.resolution_due_at < now() and t.status not in ('closed','cancelled','resolved_pending_confirmation')))
+      from tickets t left join society_sla_policies p on p.society_id=t.society_id
+      where t.society_id=:sid
+       and ((t.response_due_at + make_interval(mins => coalesce(p.escalation_minutes,30)) < now() and t.status in ('new','triaged','reopened'))
+         or (t.resolution_due_at + make_interval(mins => coalesce(p.escalation_minutes,30)) < now()
+           and t.status not in ('closed','cancelled','resolved_pending_confirmation','waiting_for_parts','waiting_for_resident','waiting_for_approval')))
     """), {"sid":claims["society_id"]}).mappings().all()
     created = 0
     for row in rows:
