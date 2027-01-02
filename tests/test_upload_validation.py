@@ -30,3 +30,25 @@ def test_audio_signatures_reject_non_audio_content():
     assert not matches_audio_signature("audio/wav", b"RIFFxxxxWEBP")
     assert not matches_audio_signature("audio/webm", b"<html>not audio</html>")
     assert not matches_audio_signature("audio/mpeg", b"not audio")
+
+
+def test_private_object_storage_local_backend_round_trip(tmp_path, monkeypatch):
+    from app import object_storage
+
+    monkeypatch.setenv("BEAMLINE_STORAGE_BACKEND", "local")
+    monkeypatch.setattr(object_storage, "ROOT", tmp_path)
+    payload = b"private society evidence"
+    object_storage.store_object("tickets", "a" * 32, payload, "text/plain")
+    assert object_storage.load_object("tickets", "a" * 32) == payload
+    object_storage.delete_object("tickets", "a" * 32)
+    assert object_storage.load_object("tickets", "a" * 32) is None
+
+
+def test_private_object_storage_rejects_path_traversal():
+    import pytest
+    from app.object_storage import load_object
+
+    with pytest.raises(ValueError, match="Invalid storage namespace"):
+        load_object("../secrets", "a" * 32)
+    with pytest.raises(ValueError, match="Invalid storage key"):
+        load_object("tickets", "../secrets")
