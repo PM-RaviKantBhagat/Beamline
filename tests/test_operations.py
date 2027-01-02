@@ -124,3 +124,28 @@ def test_sla_worker_exposes_cycle_entrypoint():
     from app.sla_worker import run_cycle
 
     assert callable(run_cycle)
+
+
+def test_ticket_attachment_routes_are_registered():
+    paths = app.openapi()["paths"]
+    assert "/api/v1/tickets/{ticket_id}/attachments" in paths
+    assert "/api/v1/tickets/{ticket_id}/attachments/{attachment_id}/download" in paths
+
+
+def test_attachment_filename_is_sanitized_and_storage_key_is_not_a_path():
+    from app.attachments import safe_filename, attachment_path
+    from fastapi import HTTPException
+
+    assert safe_filename("../../evidence photo.png") == "evidence_photo.png"
+    try:
+        attachment_path("../outside")
+        assert False, "unsafe storage key should be rejected"
+    except HTTPException as exc:
+        assert exc.status_code == 404
+
+
+def test_attachment_allowlist_and_limit_are_explicit():
+    from app.attachments import ALLOWED_CONTENT_TYPES, MAX_ATTACHMENT_BYTES
+
+    assert {"image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain"} == set(ALLOWED_CONTENT_TYPES)
+    assert MAX_ATTACHMENT_BYTES == 10 * 1024 * 1024
