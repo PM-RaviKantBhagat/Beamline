@@ -20,13 +20,13 @@ const roleAccounts = [
 ];
 const committee = ["manager","secretary","president","security_head"];
 const everyone = [...committee,"treasurer","owner","tenant","vendor","direct_staff"];
-type Page = { label: string; path: string; icon: LucideIcon; roles: string[]; render: (role: string) => ReactNode };
+type Page = { label: string; path: string; icon: LucideIcon; roles: string[]; render: (role: string, userId: string) => ReactNode };
 // Route visibility only. The API and database policies enforce what each role can read or change.
 const pages: Page[] = [
   { label: "Command centre", path: "/manager", icon: LayoutDashboard, roles: [...committee,"treasurer"], render: role => <CommandCenter role={role}/> },
   { label: "Resident home", path: "/home", icon: Building2, roles: ["owner","tenant"], render: role => <ResidentHome role={role}/> },
   { label: "My work", path: "/my-work", icon: ClipboardList, roles: ["vendor","direct_staff","security_head"], render: role => <MyWorkPage role={role}/> },
-  { label: "Tickets", path: "/tickets", icon: FileText, roles: everyone, render: role => <OperationsPage role={role} userId={session.user.user_id}/> },
+  { label: "Tickets", path: "/tickets", icon: FileText, roles: everyone, render: (role,userId) => <OperationsPage role={role} userId={userId}/> },
   { label: "Notifications", path: "/notifications", icon: Bell, roles: everyone, render: () => <NotificationCenter/> },
   { label: "SLA settings", path: "/sla", icon: Clock3, roles: committee, render: () => <SlaSettings/> },
 ];
@@ -91,7 +91,7 @@ function App() {
       <div className="sidebar-bottom"><div className="profile"><div className="avatar">{roleLabel.slice(0,1).toUpperCase()}</div><div className="profile-copy"><b>{roleLabel}</b><small>Demo account</small></div></div><button className="nav-item" onClick={() => void signOut()}><LogOut size={17}/>Sign out</button></div>
     </aside>
     {menuOpen && <button className="scrim" aria-label="Close menu" onClick={() => setMenuOpen(false)}/>}
-    <div className="main-area">{!isOnline && <div className="error banner" role="status" aria-live="polite"><AlertCircle size={16}/>You are offline. Previously loaded screens may remain available; sign-in, updates and new requests need a connection.</div>}{error && <div className="error banner" role="alert"><AlertCircle size={16}/>{error}</div>}{current.render(role)}</div>
+    <div className="main-area">{!isOnline && <div className="error banner" role="status" aria-live="polite"><AlertCircle size={16}/>You are offline. Previously loaded screens may remain available; sign-in, updates and new requests need a connection.</div>}{error && <div className="error banner" role="alert"><AlertCircle size={16}/>{error}</div>}{current.render(role, session.user.user_id)}</div>
     <nav className="mobile-tabs" aria-label="Quick links">{allowed.slice(0,3).map(({ path, label, icon: Icon }) => <button key={path} className={path === current.path ? "selected" : ""} onClick={() => open(path)}><Icon size={18}/><span>{label}</span></button>)}<button onClick={() => setMenuOpen(true)} aria-expanded={menuOpen}><Menu size={18}/><span>Menu</span></button></nav>
   </div>;
 }
