@@ -269,6 +269,51 @@ def assign_ticket(ticket_id: UUID, payload: AssignInput, claims: dict = Depends(
     db.commit()
     return {"data":{"ticket":dict(updated),"work_order":dict(order)}}
 
+
+@router.post("/work-orders/{work_order_id}/verify")
+def verify_work_order(work_order_id: UUID, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    if claims["role"] not in MANAGER_ROLES:
+        raise HTTPException(403, "Manager permission required")
+    order = db.execute(text("""
+      select id::text,ticket_id::text,status from work_orders where id=:id
+    """), {"id": work_order_id}).mappings().first()
+    if not order:
+        raise HTTPException(404, "Work order not found")
+    if order["status"] != "completed":
+        raise HTTPException(409, "Only completed work can be verified")
+    db.execute(text("""
+      update work_orders set status='verified',updated_at=now() where id=:id
+    """), {"id": work_order_id})
+    if order["ticket_id"]:
+        ticket = db.execute(text("""
+          select id::text,ticket_number,status,reporter_user_id::text reporter_user_id
+          from tickets where id=cast(:id as uuid)
+        """), {"id": order["ticket_id"]}).mappings().first()
+        if ticket and ticket["status"] == "resolved_pending_confirmation":
+            db.execute(text("""
+              update tickets set status='closed',closed_at=now(),updated_at=now()
+              where id=cast(:id as uuid)
+            """), {"id": order["ticket_id"]})
+            db.execute(text("""
+              insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,from_status,to_status,message,visibility)
+              values(:sid,cast(:id as uuid),:uid,'work_verified','resolved_pending_confirmation','closed',
+                'Manager verified completed work','resident')
+            """), {"sid": claims["society_id"], "id": order["ticket_id"], "uid": claims["sub"]})
+            db.execute(text("""
+              insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+              values(:sid,cast(:recipient as uuid),:title,:body,'ticket','ticket',cast(:id as uuid))
+            """), {"sid": claims["society_id"], "recipient": ticket["reporter_user_id"],
+                   "title": "Ticket #{} closed".format(ticket["ticket_number"]),
+                   "body": "The society manager verified the completed work and closed your request.",
+                   "id": order["ticket_id"]})
+    db.execute(text("""
+      insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary)
+      values(:sid,:uid,'work_order',:id,'verified','Manager verified completed work')
+    """), {"sid": claims["society_id"], "uid": claims["sub"], "id": work_order_id})
+    db.commit()
+    return {"data": {"id": str(work_order_id), "status": "verified"}}
+
 @router.get("/tasks")
 def list_tasks(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
     scoped(db,claims)
