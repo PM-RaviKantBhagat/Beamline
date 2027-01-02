@@ -12,6 +12,7 @@ from .db import get_db, set_request_context
 from .main import current_claims
 from .object_storage import delete_object, load_object, store_object
 from .malware import MalwareDetected, MalwareScannerUnavailable, scan_upload
+from .speech_to_text import SpeechToTextUnavailable, speech_to_text_configured, transcribe_audio
 from .operations import TicketCreate, create_ticket
 
 router = APIRouter(prefix="/api/v1", tags=["voice-intake"])
@@ -98,7 +99,34 @@ async def create_voice_intake(file: UploadFile = File(...),
         db.rollback()
         delete_object("voice", key)
         raise
-    return {"data":dict(row), "meta":{"transcription":"manual transcript entry is available; automatic speech recognition provider is not configured"}}
+    response_row = dict(row)
+    transcription_note = "Automatic transcription is not configured; review or enter the transcript manually."
+    if speech_to_text_configured():
+        try:
+            transcript = await transcribe_audio(data, response_row["original_filename"], content_type)
+            if transcript:
+                updated = db.execute(text("""
+                  update voice_intakes set transcript=:transcript,
+                    transcription_status='transcribed',updated_at=now()
+                  where id=cast(:id as uuid) and submitted_by=cast(:uid as uuid)
+                  returning transcript,transcription_status
+                """), {"transcript":transcript,"id":response_row["id"],"uid":claims["sub"]}).mappings().first()
+                db.commit()
+                if updated:
+                    response_row.update(dict(updated))
+                    transcription_note = "Automatic transcript generated. Review and correct it before creating the ticket."
+        except SpeechToTextUnavailable:
+            db.rollback()
+            set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                                role=claims["role"], flat_id=claims.get("flat_id"))
+            db.execute(text("""
+              update voice_intakes set transcription_status='failed',updated_at=now()
+              where id=cast(:id as uuid) and submitted_by=cast(:uid as uuid)
+            """), {"id":response_row["id"],"uid":claims["sub"]})
+            db.commit()
+            response_row["transcription_status"] = "failed"
+            transcription_note = "Automatic transcription could not process this recording. Enter or correct the transcript manually."
+    return {"data":response_row, "meta":{"transcription":transcription_note}}
 
 
 @router.get("/voice-intakes")
