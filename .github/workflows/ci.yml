@@ -78,6 +78,7 @@ jobs:
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/005_sla_weekday_normalization.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/006_resident_sla_policy_read.sql
           PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/007_ticket_attachments.sql
+          PGPASSWORD=local-owner-password psql -h localhost -U beamline_owner -d beamline -v ON_ERROR_STOP=1 -f infra/db/migrations/007_ticket_attachments.sql
           python -m app.demo_seed
         env:
           PYTHONPATH: apps/api
