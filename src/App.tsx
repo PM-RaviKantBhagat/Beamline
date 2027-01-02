@@ -67,6 +67,8 @@ function App() {
         setSession({ user });
         setOfflineOnly(false);
         setError("");
+        // Do not release queued resident mutations until the server has revalidated the session.
+        window.dispatchEvent(new Event("beamline:session-restored"));
       }).catch(() => {
         setOfflineOnly(true);
         setError("Connection restored, but the server session could not be verified yet. Local drafts remain on this device.");
