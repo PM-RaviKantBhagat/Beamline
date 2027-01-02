@@ -1,0 +1,140 @@
+import hashlib
+import os
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from .db import get_db, set_request_context
+from .main import current_claims
+from .operations import TicketCreate, create_ticket
+
+router = APIRouter(prefix="/api/v1", tags=["voice-intake"])
+MAX_AUDIO_BYTES = 25 * 1024 * 1024
+ALLOWED_AUDIO_TYPES = {
+    "audio/webm", "audio/wav", "audio/x-wav", "audio/mpeg",
+    "audio/mp4", "audio/ogg", "audio/aac", "audio/flac",
+}
+ROOT = Path(os.getenv("BEAMLINE_ATTACHMENT_DIR", "/data/beamline/attachments")).resolve()
+VOICE_DIR = (ROOT / "voice").resolve()
+
+
+class TranscriptInput(BaseModel):
+    transcript: str = Field(min_length=8, max_length=12000)
+
+
+class VoiceTicketInput(BaseModel):
+    title: str = Field(min_length=4, max_length=160)
+    category: str = Field(min_length=2, max_length=60)
+    priority: str = "P2"
+    location_scope: str = "flat"
+    location_label: str | None = Field(default=None, max_length=160)
+
+
+def safe_audio_name(name: str) -> str:
+    value = Path(name or "voice-complaint").name
+    cleaned = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in value)
+    return cleaned.strip("._")[:180] or "voice-complaint"
+
+
+def voice_path(key: str) -> Path:
+    if len(key) != 32 or any(ch not in "0123456789abcdef" for ch in key):
+        raise HTTPException(status_code=404, detail="Voice intake not found")
+    return VOICE_DIR / key
+
+
+@router.post("/voice-intakes", status_code=201)
+async def create_voice_intake(file: UploadFile = File(...),
+                              claims: dict = Depends(current_claims),
+                              db: Session = Depends(get_db)):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
+    content_type = (file.content_type or "").split(";")[0].lower()
+    if content_type not in ALLOWED_AUDIO_TYPES:
+        raise HTTPException(status_code=415, detail="Upload a supported audio recording")
+    data = await file.read(MAX_AUDIO_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=422, detail="The audio recording is empty")
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio recording exceeds 25 MB")
+    key = uuid4().hex
+    target = voice_path(key)
+    VOICE_DIR.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    try:
+        row = db.execute(text("""
+          insert into voice_intakes(society_id,submitted_by,storage_key,original_filename,
+                                    content_type,byte_size,sha256_hex)
+          values(:sid,:uid,:key,:filename,:type,:size,:digest)
+          returning id::text,original_filename,content_type,byte_size,transcription_status,created_at
+        """), {"sid":claims["society_id"],"uid":claims["sub"],"key":key,
+               "filename":safe_audio_name(file.filename or "voice-complaint"),
+               "type":content_type,"size":len(data),
+               "digest":hashlib.sha256(data).hexdigest()}).mappings().one()
+        db.commit()
+    except Exception:
+        db.rollback()
+        target.unlink(missing_ok=True)
+        raise
+    return {"data":dict(row), "meta":{"transcription":"manual transcript entry is available; automatic speech recognition provider is not configured"}}
+
+
+@router.get("/voice-intakes")
+def list_voice_intakes(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
+    rows = db.execute(text("""
+      select id::text,original_filename,content_type,byte_size,transcript,
+             transcription_status,ticket_id::text,created_at,updated_at
+      from voice_intakes order by created_at desc limit 100
+    """)).mappings().all()
+    return {"data":[dict(row) for row in rows]}
+
+
+@router.put("/voice-intakes/{intake_id}/transcript")
+def save_voice_transcript(intake_id: UUID, payload: TranscriptInput,
+                          claims: dict = Depends(current_claims),
+                          db: Session = Depends(get_db)):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
+    row = db.execute(text("""
+      update voice_intakes set transcript=:transcript,transcription_status='transcribed',updated_at=now()
+      where id=:id and submitted_by=:uid and ticket_id is null
+      returning id::text,transcript,transcription_status,updated_at
+    """), {"transcript":payload.transcript.strip(),"id":intake_id,"uid":claims["sub"]}).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Editable voice intake not found")
+    db.commit()
+    return {"data":dict(row)}
+
+
+@router.post("/voice-intakes/{intake_id}/ticket", status_code=201)
+def convert_voice_intake_to_ticket(intake_id: UUID, payload: VoiceTicketInput,
+                                   claims: dict = Depends(current_claims),
+                                   db: Session = Depends(get_db)):
+    set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
+                        role=claims["role"], flat_id=claims.get("flat_id"))
+    intake = db.execute(text("""
+      select id::text,transcript,ticket_id::text from voice_intakes
+      where id=:id and submitted_by=:uid
+    """), {"id":intake_id,"uid":claims["sub"]}).mappings().first()
+    if not intake:
+        raise HTTPException(status_code=404, detail="Voice intake not found")
+    if intake["ticket_id"]:
+        raise HTTPException(status_code=409, detail="This voice intake has already created a ticket")
+    if not intake["transcript"]:
+        raise HTTPException(status_code=422, detail="Add or review the transcript before creating a ticket")
+    description = "Voice complaint transcript:\n\n" + intake["transcript"]
+    ticket_payload = TicketCreate(title=payload.title,description=description,
+        category=payload.category,priority=payload.priority,
+        location_scope=payload.location_scope,location_label=payload.location_label,
+        source_channel="voice")
+    result = create_ticket(ticket_payload, claims, db, None)
+    ticket_id = result["data"]["id"]
+    db.execute(text("update voice_intakes set ticket_id=cast(:ticket as uuid),updated_at=now() where id=:id"),
+               {"ticket":ticket_id,"id":intake_id})
+    db.commit()
+    return {"data":{"voice_intake_id":str(intake_id),"ticket":result["data"]}}
