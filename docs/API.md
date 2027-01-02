@@ -28,10 +28,12 @@ All endpoints below require the secure `beamline_session` cookie and a verified 
 |---|---|---|
 | GET | `/api/v1/operations/command-center` | Authorized ticket counts, priority queue and planner tasks |
 | GET | `/api/v1/tickets` | Role-scoped ticket list; optional `status_filter` |
+| GET | `/api/v1/operations/assignees` | Active in-society staff and user-linked vendors (manager roles) |
 | POST | `/api/v1/tickets` | Create a complaint with priority, category and location |
 | GET | `/api/v1/tickets/{ticket_id}` | Ticket detail and visible event timeline |
 | POST | `/api/v1/tickets/{ticket_id}/transition` | Apply a permitted lifecycle transition |
-| POST | `/api/v1/tickets/{ticket_id}/assign` | Create an assignment and linked work order (manager roles) |
+| POST | `/api/v1/tickets/{ticket_id}/assign` | Create an assignment and linked work order; notify the assignee (manager roles) |
+| POST | `/api/v1/work-orders/{work_order_id}/verify` | Verify completed work and close a pending ticket (manager roles) |
 | GET | `/api/v1/work-orders` | Assigned work orders visible to the current role |
 | POST | `/api/v1/work-orders/{work_order_id}/respond` | Acknowledge, decline, start, block or complete assigned work |
 | GET | `/api/v1/tasks` | Planner tasks visible to the current role |
@@ -41,4 +43,4 @@ All endpoints below require the secure `beamline_session` cookie and a verified 
 | GET | `/api/v1/notifications` | Current user's notifications |
 | POST | `/api/v1/notifications/{notification_id}/read` | Mark an owned notification read |
 
-Ticket transitions are validated by the API state machine and recorded in `ticket_events`. Response and resolution deadlines are stored separately. P0 uses a deterministic short response deadline; production SLA calendars, holidays and escalation scheduling remain to be completed before Phase 2 exit.
+Work-order responses follow an explicit state machine: offered → acknowledged/declined → in progress/blocked → completed → verified. Invalid transitions return 409. Assignments notify the linked staff/vendor account; vendors without an in-app user account are not assignable through this portal. Ticket transitions are validated by the API state machine and recorded in `ticket_events`. Response and resolution deadlines are stored separately. P0 uses a deterministic short response deadline; production SLA calendars, holidays and escalation scheduling remain to be completed before Phase 2 exit.
