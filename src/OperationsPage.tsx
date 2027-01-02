@@ -48,6 +48,8 @@ export default function OperationsPage({role,userId}:{role:string;userId:string}
  // eslint-disable-next-line react-hooks/exhaustive-deps
  useEffect(()=>{void load();if(manager){api<{data:{staff:{id:string;name:string;role:string}[];vendors:{id:string;name:string;category:string}[]}}>("/operations/assignees").then(r=>setAssignees(r.data)).catch(e=>setError(e instanceof Error?e.message:"Unable to load assignees"));}},[]);
 
+ // Register one connection listener per authenticated account; its callbacks use that account id.
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  useEffect(()=>{
   let active=true;
   const refresh=async()=>{
@@ -137,7 +139,7 @@ export default function OperationsPage({role,userId}:{role:string;userId:string}
    {error&&<div className="ops-error"><AlertTriangle size={16}/>{error}</div>}
    {offlineDrafts.length>0&&<section className="panel" style={{padding:18,marginBottom:18}} aria-live="polite">
     <div className="timeline-head"><h3>Saved on this device · {offlineDrafts.length}</h3><span>{navigator.onLine?"Syncing when connected":"Waiting for connection"}</span></div>
-    <p className="modal-note">These complaint drafts are stored in this browser for up to 7 days. They are private to your signed-in account on this device and are submitted with an idempotency key when the connection returns.</p>
+    <p className="modal-note">These complaint drafts stay in this browser for up to 7 days and are associated with your signed-in account. Do not use this feature on a shared or untrusted device; local browser storage is not encrypted at rest. Drafts submit with an idempotency key when the connection returns.</p>
     {offlineDrafts.map(draft=><div key={draft.id} className="resident-update"><b>{draft.payload.title}</b><p>{draft.payload.category} · {label(draft.payload.location_scope)} · Saved {new Date(draft.createdAt).toLocaleString("en-IN")}</p>{draft.lastError&&<small>{draft.lastError}</small>}</div>)}
     {navigator.onLine&&<div className="action-buttons"><button onClick={()=>window.dispatchEvent(new Event("online"))}>Retry sync now</button></div>}
    </section>}
