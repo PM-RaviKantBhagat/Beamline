@@ -230,3 +230,23 @@ def test_sla_worker_continues_after_one_society_fails(monkeypatch):
     assert result == {
         "societies": 1, "checked_tickets": 4, "new_escalations": 2, "failed_societies": 1
     }
+
+
+def test_production_runtime_rejects_owner_seed_credential():
+    import pytest
+    from app.config import Settings, validate_runtime_settings
+
+    with pytest.raises(RuntimeError, match="SEED_DATABASE_URL"):
+        validate_runtime_settings(Settings(
+            app_env="production",
+            seed_database_url="postgresql+psycopg://beamline_owner:secret@db/beamline",
+        ))
+
+
+def test_development_runtime_can_use_explicit_one_shot_seed_credential():
+    from app.config import Settings, validate_runtime_settings
+
+    validate_runtime_settings(Settings(
+        app_env="development",
+        seed_database_url="postgresql+psycopg://beamline_owner:local@localhost/beamline",
+    ))
