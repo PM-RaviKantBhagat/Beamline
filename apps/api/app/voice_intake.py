@@ -211,12 +211,11 @@ def download_voice_intake(intake_id: UUID, claims: dict = Depends(current_claims
     """), {"id": intake_id}).mappings().first()
     if not row:
         raise HTTPException(status_code=404, detail="Voice intake not found")
-    target = voice_path(row["storage_key"])
-    if not target.is_file():
+    data = load_object("voice", row["storage_key"])
+    if data is None:
         raise HTTPException(status_code=404, detail="Voice recording content is unavailable")
-    from fastapi.responses import Response
-    return FileResponse(target, media_type=row["content_type"], filename=row["original_filename"],
-                        content_disposition_type="attachment", headers={
-                            "Cache-Control": "private, no-store",
-                            "X-Content-Type-Options": "nosniff",
-                        })
+    return Response(content=data, media_type=row["content_type"], headers={
+        "Content-Disposition": "attachment; filename=" + row["original_filename"],
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
