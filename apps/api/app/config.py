@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://beamline_app:beamline_app@localhost:5432/beamline"
     auth_database_url: str = "postgresql+psycopg://beamline_auth:beamline_auth@localhost:5432/beamline"
-    seed_database_url: str = "postgresql+psycopg://beamline_owner:local-owner-password@localhost:5432/beamline"
+    seed_database_url: str = ""
     jwt_secret: str = "local-development-secret-change-before-deploy-000000000000"
     jwt_issuer: str = "beamline"
     access_token_minutes: int = 30
