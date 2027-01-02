@@ -532,3 +532,40 @@ def test_voice_conversion_retry_reuses_ticket_after_link_step_interruption(monke
     assert audit_actions(ticket_id).count("ticket.create") == 1
     intake = resident.get(f"{API}/voice-intakes").json()["data"]
     assert next(row for row in intake if row["id"] == intake_id)["ticket_id"] == ticket_id
+
+
+def test_voice_intake_automatically_transcribes_when_provider_is_configured(monkeypatch):
+    from app import voice_intake
+
+    async def fake_transcribe(_data, _filename, _content_type):
+        return "Water is leaking from the kitchen ceiling."
+
+    monkeypatch.setattr(voice_intake, "speech_to_text_configured", lambda: True)
+    monkeypatch.setattr(voice_intake, "transcribe_audio", fake_transcribe)
+    resident = sign_in("owner", "resident")
+    upload = resident.post(f"{API}/voice-intakes", files={
+        "file": ("ceiling-leak.wav", b"RIFFxxxxWAVE" + b"audio payload", "audio/wav")
+    })
+    assert upload.status_code == 201, upload.text
+    assert upload.json()["data"]["transcription_status"] == "transcribed"
+    assert upload.json()["data"]["transcript"] == "Water is leaking from the kitchen ceiling."
+    assert "review" in upload.json()["meta"]["transcription"].lower()
+
+
+def test_voice_intake_falls_back_to_manual_transcription_when_provider_fails(monkeypatch):
+    from app import voice_intake
+    from app.speech_to_text import SpeechToTextUnavailable
+
+    async def failed_transcribe(_data, _filename, _content_type):
+        raise SpeechToTextUnavailable("provider unavailable")
+
+    monkeypatch.setattr(voice_intake, "speech_to_text_configured", lambda: True)
+    monkeypatch.setattr(voice_intake, "transcribe_audio", failed_transcribe)
+    resident = sign_in("owner", "resident")
+    upload = resident.post(f"{API}/voice-intakes", files={
+        "file": ("voice-complaint.wav", b"RIFFxxxxWAVE" + b"audio payload", "audio/wav")
+    })
+    assert upload.status_code == 201, upload.text
+    assert upload.json()["data"]["transcription_status"] == "failed"
+    assert upload.json()["data"].get("transcript") is None
+    assert "manually" in upload.json()["meta"]["transcription"].lower()
