@@ -1,10 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Activity, AlertCircle, Bell, Building2, CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, Command, CreditCard, FileText, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, Users, Wrench, X } from "lucide-react";
+import { Activity, AlertCircle, Bell, Building2, CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, Command, CreditCard, FileText, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, Users, Wrench, X, Clock3 } from "lucide-react";
 import { api, login, type Session, type UserContext } from "./lib/api";
 import OperationsPage from "./OperationsPage";
 import CommandCenter from "./CommandCenter";
 import MyWorkPage from "./MyWorkPage";
+import ResidentHome from "./ResidentHome";
+import NotificationCenter from "./NotificationCenter";
+import SlaSettings from "./SlaSettings";
 
 const roleAccounts = [
   { role: "manager", label: "Society manager", email: "manager@greenwood.demo" },
@@ -19,8 +22,11 @@ const nav = [
   { label: "WORKSPACE", items: [
     { label: "Platform overview", path: "/manager", icon: LayoutDashboard, phase: 1, roles: ["manager","secretary","treasurer","president","owner","tenant","vendor","direct_staff","security_head"] },
     { label: "Tickets & tasks", path: "/tickets", icon: ClipboardList, phase: 2, roles: ["manager","secretary","treasurer","president","owner","tenant","vendor","direct_staff","security_head"] },
+    { label: "Resident home", path: "/home", icon: Building2, phase: 2, roles: ["owner","tenant"] },
     { label: "Assets & maintenance", path: "/assets", icon: Wrench, phase: 3, roles: ["manager","treasurer","president","secretary"] },
     { label: "My work", path: "/my-work", icon: ClipboardList, phase: 2, roles: ["vendor","direct_staff","security_head"] },
+    { label: "Notifications", path: "/notifications", icon: Bell, phase: 2, roles: ["manager","secretary","treasurer","president","owner","tenant","vendor","direct_staff","security_head"] },
+    { label: "SLA settings", path: "/sla", icon: Clock3, phase: 2, roles: ["manager","secretary","president","security_head"] },
   ] },
   { label: "SOCIETY", items: [
     { label: "Residents & flats", path: "/residents", icon: Users, phase: 2, roles: ["manager","secretary","president"] },
@@ -62,12 +68,15 @@ function App() {
   if (location.pathname === "/tickets") return <OperationsPage role={session.user.role}/>;
   if (location.pathname === "/manager") return <CommandCenter role={session.user.role}/>;
   if (location.pathname === "/my-work") return <MyWorkPage role={session.user.role}/>;
+  if (location.pathname === "/home") return <ResidentHome role={session.user.role}/>;
+  if (location.pathname === "/notifications") return <NotificationCenter/>;
+  if (location.pathname === "/sla") return <SlaSettings/>;
   const visibleNav = nav.map(group => ({ ...group, items: group.items.filter(item => item.roles.includes(session.user.role)) })).filter(group => group.items.length > 0);
   return <div className="app-shell">
     <aside className={mobileOpen ? "sidebar open" : "sidebar"}>
       <div className="sidebar-top"><Brand/><button className="icon-btn mobile-close" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X size={18}/></button></div>
       <div className="society-switch"><span className="society-avatar">G</span><span className="society-name"><b>{session.user.society_name}</b><small>Residential society</small></span><ChevronDown size={15}/></div>
-      <nav>{visibleNav.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => { const Icon = item.icon; const active = location.pathname === item.path; return <button key={item.path} className={active ? "nav-item active" : "nav-item"} disabled={!["/tickets","/my-work"].includes(item.path)} title={!["/tickets","/my-work"].includes(item.path) ? (item.phase > 2 ? `Available in Phase ${item.phase}` : "This workspace is being implemented in Phase 2") : undefined} onClick={() => { if (["/tickets","/my-work"].includes(item.path)) navigate(item.path); setMobileOpen(false); }}><Icon size={17}/>{item.label}{item.phase > 1 && <span className="nav-soon">Phase {item.phase}</span>}</button>; })}</div>)}</nav>
+      <nav>{visibleNav.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => { const Icon = item.icon; const active = location.pathname === item.path; return <button key={item.path} className={active ? "nav-item active" : "nav-item"} disabled={!["/tickets","/my-work","/home","/notifications","/sla"].includes(item.path)} title={!["/tickets","/my-work","/home","/notifications","/sla"].includes(item.path) ? (item.phase > 2 ? `Available in Phase ${item.phase}` : "This workspace is being implemented in Phase 2") : undefined} onClick={() => { if (["/tickets","/my-work","/home","/notifications","/sla"].includes(item.path)) navigate(item.path); setMobileOpen(false); }}><Icon size={17}/>{item.label}{item.phase > 1 && <span className="nav-soon">Phase {item.phase}</span>}</button>; })}</div>)}</nav>
       <div className="sidebar-bottom"><button className="nav-item" disabled title="Society settings are scheduled for a later phase"><Settings size={17}/>Settings <span className="nav-soon">Later</span></button><button className="nav-item" disabled title="Help centre is not available in Phase 1"><CircleHelp size={17}/>Help & support <span className="nav-soon">Later</span></button><div className="profile"><div className="avatar">{roleLabel.slice(0,1)}</div><div className="profile-copy"><b>{roleLabel}</b><small>{session.user.role}</small></div><button className="icon-btn" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={16}/></button></div></div>
     </aside>
     {mobileOpen && <button className="scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)}/>}

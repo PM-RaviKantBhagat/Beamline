@@ -1,6 +1,6 @@
 # beamline build status
 
-Last updated: 2026-12-29
+Last updated: 2027-01-02
 
 ## Product scope and build discipline
 - Authoritative product source: Master PRD v4.0 and UI/UX Handoff Guide (28 Dec 2026).
@@ -37,14 +37,19 @@ Last updated: 2026-12-29
 - Added a live command-centre UI with API-backed priority queue, task planner and task completion.
 - Added a ticket workspace with search/filter, complaint creation, lifecycle actions, SLA dates and event timeline.
 - Added Phase 2 route/API documentation and route/lifecycle tests.
+- Added manager-side assignment directory, staff/vendor assignment panel, assignee work portal, work-order verification and manager closure.
+- Added assignee notifications, explicit work-order transition validation and work-order visibility in ticket detail.
+- Added resident home with request summaries and visible ticket updates, plus personal notification centre and mark-read action.
+- Added configurable society SLA policies (timezone, business days/hours, holidays, per-priority response/resolution targets and escalation grace period), business-calendar deadline calculation at ticket creation, and idempotent overdue escalation evaluation with manager notifications.
+- Added SLA settings UI and manual evaluator action. Automatic scheduled invocation of the evaluator is not yet wired.
 - CORS permits the planner's PATCH task-status action.
 
 ## Phase 2 remaining work — do not mark complete
-- Complete manager assignment UI and vendor/staff portal, including accept/decline, ETA, evidence and completion verification.
-- Implement configurable response/resolution SLA calendars, business hours, holidays, deterministic escalation scheduling and pause rules.
-- Complete resident PWA home, own-flat ticket views, plain-language status and notification preferences.
-- Add attachment upload, voice intake, duplicate/repeat-issue detection and linked incident workflow.
+- Add a production scheduler/worker to invoke SLA evaluation automatically; current evaluator is manager-triggered.
+- Add attachment upload/storage, voice intake, duplicate/repeat-issue detection and linked incident workflow.
+- Complete resident PWA/offline behaviour, resident notification preferences and full own-flat/common-area ticket intake.
 - Add end-to-end API/RLS tests for resident privacy, cross-flat isolation, vendor assignment boundaries, state transitions and notification ownership.
+- Run the current Phase 2 CI workflow and resolve every failure before considering the phase exit gate.
 - Run the current Phase 2 CI workflow and resolve every failure before considering the phase exit gate.
 - Attach the ten original UI mockup PNGs when available and compare the Phase 2 screens against the references.
 

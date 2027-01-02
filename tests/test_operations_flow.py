@@ -1,6 +1,8 @@
 """End-to-end API tests against the seeded database, through real login and RLS."""
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
 
 from app.db import SessionLocal, set_request_context
 from app.main import app
@@ -73,6 +75,8 @@ def test_complaint_to_resolution_timeline_visibility_and_audit():
 
     for body in ({"action": "acknowledge"}, {"action": "start"}, {"action": "complete", "completion_notes": "Washer replaced"}):
         assert staff.post(f"{API}/work-orders/{work_order_id}/respond", json=body).status_code == 200
+    updates = [n for n in resident.get(f"{API}/notifications").json()["data"] if n["entity_id"] == work_order_id]
+    assert len(updates) == 3
     assert manager.post(f"{API}/work-orders/{work_order_id}/verify").status_code == 200
     assert resident.post(f"{ticket}/transition", json={"to_status": "reopened", "reason": "Still leaking"}).status_code == 200
 
@@ -118,3 +122,19 @@ def test_audit_log_is_hidden_from_residents():
     with SessionLocal() as db:
         set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"], role="owner", flat_id=claims["flat_id"])
         assert db.execute(text("select count(*) from audit_logs")).scalar_one() == 0
+
+
+def test_staff_can_only_notify_the_reporter_of_their_own_work():
+    manager = sign_in("manager", "manager")
+    staff = decode_access_token(sign_in("direct_staff", "staff").cookies["beamline_session"])
+    tenant = decode_access_token(sign_in("tenant", "tenant").cookies["beamline_session"])
+    ticket_id = create_ticket(sign_in("owner", "resident"))
+    assert manager.post(f"{API}/tickets/{ticket_id}/transition", json={"to_status": "triaged"}).status_code == 200
+    assert manager.post(f"{API}/tickets/{ticket_id}/assign", json={
+        "assignee_user_id": staff["sub"], "instructions": "Fix the leak"}).status_code == 201
+    with SessionLocal() as db:
+        set_request_context(db, user_id=staff["sub"], society_id=staff["society_id"], role="direct_staff")
+        with pytest.raises(ProgrammingError, match="row-level security"):
+            db.execute(text("""insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+              values(:sid,:to,'x','x','ticket','ticket',:id)"""),
+              {"sid": staff["society_id"], "to": tenant["sub"], "id": ticket_id})

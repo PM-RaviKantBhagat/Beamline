@@ -14,6 +14,9 @@ def test_core_operations_routes_are_registered():
     paths = app.openapi()["paths"]
     assert "/api/v1/operations/command-center" in paths
     assert "/api/v1/operations/assignees" in paths
+    assert "/api/v1/operations/sla-policy" in paths
+    assert "/api/v1/operations/sla/evaluate" in paths
+    assert "/api/v1/notifications" in paths
     assert "/api/v1/work-orders/{work_order_id}/verify" in paths
     assert "/api/v1/tickets" in paths
     assert "/api/v1/tickets/{ticket_id}/transition" in paths
@@ -23,6 +26,28 @@ def test_core_operations_routes_are_registered():
     assert "/api/v1/work-orders" in paths
     assert "/api/v1/work-orders/{work_order_id}/respond" in paths
     assert "/api/v1/notifications/{notification_id}/read" in paths
+
+
+def test_business_minutes_skip_non_business_days_and_holidays():
+    from datetime import datetime, timezone
+    from app.operations import add_business_minutes
+
+    start = datetime(2027, 1, 1, 10, 0, tzinfo=timezone.utc)  # Friday, India local afternoon
+    due = add_business_minutes(start, 600, "Asia/Kolkata", [0, 1, 2, 3, 4],
+                               "09:00", "18:00", ["2027-01-04"])
+    assert due.isoformat().startswith("2027-01-05")
+
+
+def test_work_order_state_machine_rejects_skipped_and_terminal_transitions():
+    from app.operations import can_transition_work_order
+
+    assert can_transition_work_order("offered", "acknowledged")
+    assert can_transition_work_order("offered", "declined")
+    assert can_transition_work_order("acknowledged", "in_progress")
+    assert can_transition_work_order("blocked", "completed")
+    assert not can_transition_work_order("offered", "completed")
+    assert not can_transition_work_order("completed", "in_progress")
+    assert not can_transition_work_order("verified", "completed")
 
 
 def test_assignee_transition_scope_is_limited_to_assigned_resources():

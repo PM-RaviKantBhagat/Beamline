@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -10,6 +11,18 @@ from .main import current_claims
 
 router = APIRouter(prefix="/api/v1", tags=["core-operations"])
 MANAGER_ROLES = {"manager", "secretary", "president", "security_head"}
+WORK_ORDER_TRANSITIONS = {
+    "offered": {"acknowledged", "declined"},
+    "acknowledged": {"in_progress", "blocked"},
+    "in_progress": {"blocked", "completed"},
+    "blocked": {"in_progress", "completed"},
+    "declined": set(), "completed": set(), "verified": set(), "cancelled": set(),
+}
+
+def can_transition_work_order(current: str, target: str) -> bool:
+    return target in WORK_ORDER_TRANSITIONS.get(current, set())
+
+
 TRANSITIONS = {
     "new": {"triaged", "cancelled"},
     "triaged": {"assigned", "scheduled", "cancelled"},
@@ -25,6 +38,37 @@ TRANSITIONS = {
     "reopened": {"triaged", "assigned"},
     "cancelled": set(),
 }
+
+def add_business_minutes(start: datetime, minutes: int, timezone_name: str,
+                        business_days: list[int], business_start: str, business_end: str,
+                        holidays: list) -> datetime:
+    zone = ZoneInfo(timezone_name)
+    current = start.astimezone(zone)
+    start_hour, start_minute = map(int, str(business_start)[:5].split(":"))
+    end_hour, end_minute = map(int, str(business_end)[:5].split(":"))
+    opening = datetime.min.replace(hour=start_hour, minute=start_minute).time()
+    closing = datetime.min.replace(hour=end_hour, minute=end_minute).time()
+    holiday_set = {str(day)[:10] for day in holidays}
+    remaining = minutes
+    while remaining > 0:
+        day_key = current.date().isoformat()
+        if current.weekday() not in business_days or day_key in holiday_set:
+            current = datetime.combine(current.date() + timedelta(days=1), opening, zone)
+            continue
+        if current.time() < opening:
+            current = datetime.combine(current.date(), opening, zone)
+        if current.time() >= closing:
+            current = datetime.combine(current.date() + timedelta(days=1), opening, zone)
+            continue
+        close_at = datetime.combine(current.date(), closing, zone)
+        available = int((close_at - current).total_seconds() // 60)
+        consumed = min(remaining, available)
+        current += timedelta(minutes=consumed)
+        remaining -= consumed
+        if remaining > 0:
+            current = datetime.combine(current.date() + timedelta(days=1), opening, zone)
+    return current.astimezone(timezone.utc)
+
 
 def scoped(db: Session, claims: dict):
     set_request_context(db, user_id=claims["sub"], society_id=claims["society_id"],
@@ -153,7 +197,21 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
     flat_id = payload.flat_id or claims.get("flat_id")
     if payload.location_scope == "flat" and not flat_id: raise HTTPException(422,"A flat is required for an inside-flat request")
     now = datetime.now(timezone.utc)
-    hours = {"P0":2,"P1":12,"P2":24,"P3":72}[payload.priority]
+    policy = db.execute(text("""
+      select timezone,business_days,business_start::text,business_end::text,holidays,
+       response_minutes_p0,response_minutes_p1,response_minutes_p2,response_minutes_p3,
+       resolution_minutes_p0,resolution_minutes_p1,resolution_minutes_p2,resolution_minutes_p3
+      from society_sla_policies where society_id=:sid
+    """), {"sid": claims["society_id"]}).mappings().first()
+    policy = dict(policy) if policy else {
+      "timezone":"Asia/Kolkata","business_days":[1,2,3,4,5,6],"business_start":"09:00:00",
+      "business_end":"18:00:00","holidays":[],
+      "response_minutes_p0":60,"response_minutes_p1":240,"response_minutes_p2":480,"response_minutes_p3":1440,
+      "resolution_minutes_p0":240,"resolution_minutes_p1":720,"resolution_minutes_p2":1440,"resolution_minutes_p3":4320}
+    response_due = add_business_minutes(now, policy["response_minutes_"+payload.priority.lower()],
+      policy["timezone"], policy["business_days"], policy["business_start"], policy["business_end"], policy["holidays"])
+    resolution_due = add_business_minutes(now, policy["resolution_minutes_"+payload.priority.lower()],
+      policy["timezone"], policy["business_days"], policy["business_start"], policy["business_end"], policy["holidays"])
     ticket = db.execute(text("""
       insert into tickets(society_id,flat_id,reporter_user_id,category,title,description,location_scope,location_label,
        priority,source_channel,response_due_at,resolution_due_at)
@@ -161,8 +219,8 @@ def create_ticket(payload: TicketCreate, claims: dict = Depends(current_claims),
       returning id::text,ticket_number,title,status,priority,response_due_at,resolution_due_at,created_at
     """), {"sid":claims["society_id"],"flat":flat_id,"uid":claims["sub"],"category":payload.category,
       "title":payload.title,"description":payload.description,"scope":payload.location_scope,"location":payload.location_label,
-      "priority":payload.priority,"source":payload.source_channel,"response_due":now+timedelta(hours=1 if payload.priority=="P0" else 4),
-      "resolution_due":now+timedelta(hours=hours)}).mappings().one()
+      "priority":payload.priority,"source":payload.source_channel,"response_due":response_due,
+      "resolution_due":resolution_due}).mappings().one()
     db.execute(text("""insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,to_status,message,visibility)
       values(:sid,cast(:tid as uuid),:uid,'created','new','Complaint submitted','resident')"""),
       {"sid":claims["society_id"],"tid":ticket["id"],"uid":claims["sub"]})
@@ -247,7 +305,7 @@ def list_assignees(claims: dict = Depends(current_claims), db: Session = Depends
     """), {"sid": claims["society_id"]}).mappings().all()
     vendors = db.execute(text("""
       select id::text id, name, category, 'vendor'::text kind
-      from vendors where society_id=:sid and status='active'
+      from vendors where society_id=:sid and status='active' and user_id is not null
       order by name
     """), {"sid": claims["society_id"]}).mappings().all()
     return {"data": {"staff": [dict(x) for x in staff], "vendors": [dict(x) for x in vendors]}}
@@ -271,7 +329,7 @@ def assign_ticket(ticket_id: UUID, payload: AssignInput, claims: dict = Depends(
             raise HTTPException(422, "Selected staff member is not active in this society")
     if payload.vendor_id:
         eligible = db.execute(text("""
-          select 1 from vendors where id=:vid and society_id=:sid and status='active'
+          select 1 from vendors where id=:vid and society_id=:sid and status='active' and user_id is not null
         """), {"sid": claims["society_id"], "vid": payload.vendor_id}).first()
         if not eligible:
             raise HTTPException(422, "Selected vendor is not active in this society")
@@ -286,6 +344,15 @@ def assign_ticket(ticket_id: UUID, payload: AssignInput, claims: dict = Depends(
     db.execute(text("""insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,from_status,to_status,message,visibility)
       values(:sid,:id,:uid,'assigned',:old,'assigned',:message,'resident')"""),
       {"sid":claims["society_id"],"id":ticket_id,"uid":claims["sub"],"old":ticket["status"],"message":"Work assigned"})
+    recipient = str(payload.assignee_user_id) if payload.assignee_user_id else db.execute(
+        text("select user_id::text from vendors where id=:vid and society_id=:sid"),
+        {"vid": payload.vendor_id, "sid": claims["society_id"]}
+    ).scalar_one()
+    db.execute(text("""insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+      values(:sid,cast(:recipient as uuid),:title,:body,'work_order','work_order',cast(:work_order_id as uuid))"""),
+      {"sid": claims["society_id"], "recipient": recipient,
+       "title": f"New work order for ticket #{ticket['ticket_number']}",
+       "body": payload.instructions, "work_order_id": order["id"]})
     db.execute(text("""insert into activity_events(society_id,actor_user_id,entity_type,entity_id,action,summary)
       values(:sid,:uid,'ticket',:id,'assigned',:summary)"""),
       {"sid":claims["society_id"],"uid":claims["sub"],"id":ticket_id,"summary":f"Work order created for ticket #{ticket['ticket_number']}"})
@@ -430,6 +497,8 @@ def respond_work_order(work_order_id: UUID,payload: WorkOrderResponse,claims: di
           {"vid":row["vendor_id"],"uid":claims["sub"]}).first() if row["vendor_id"] else None
         if not vendor_match: raise HTTPException(403,"This work order is not assigned to you")
     target=allowed[payload.action]
+    if not can_transition_work_order(row["status"], target):
+        raise HTTPException(409, "This work-order status transition is not allowed")
     if payload.action=="decline" and not payload.reason: raise HTTPException(422,"A reason is required to decline")
     if payload.action=="complete" and not payload.completion_notes: raise HTTPException(422,"Completion notes are required")
     updated=db.execute(text("""
@@ -447,6 +516,15 @@ def respond_work_order(work_order_id: UUID,payload: WorkOrderResponse,claims: di
           values(:sid,cast(:id as uuid),:uid,'work_order_update',:status,:message,'resident')"""),
           {"sid":claims["society_id"],"id":row["ticket_id"],"uid":claims["sub"],"status":ticket_status,
            "message":payload.completion_notes or payload.reason or f"Assignee updated work: {target}"})
+    if row["ticket_id"]:
+      reporter = db.execute(text("select reporter_user_id::text from tickets where id=cast(:id as uuid)"),
+        {"id":row["ticket_id"]}).scalar_one_or_none()
+      if reporter and reporter != claims["sub"]:
+        db.execute(text("""insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+          values(:sid,cast(:recipient as uuid),:title,:body,'work_order','work_order',:id)"""),
+          {"sid":claims["society_id"],"recipient":reporter,"title":"Work order update",
+           "body":payload.completion_notes or payload.reason or f"Assigned work is now {target.replace('_',' ')}.",
+           "id":work_order_id})
     write_audit(db, claims, action=f"work_order.{payload.action}", entity_type="work_order", entity_id=work_order_id,
                 before={"status": row["status"]}, after={"status": target})
     db.commit()
@@ -461,3 +539,131 @@ def mark_notification_read(notification_id: UUID,claims: dict=Depends(current_cl
     if not row: raise HTTPException(404,"Notification not found")
     db.commit()
     return {"data":dict(row)}
+
+
+class SlaPolicyInput(BaseModel):
+    timezone: str = Field(default="Asia/Kolkata", min_length=3, max_length=80)
+    business_days: list[int] = Field(default_factory=lambda: [1, 2, 3, 4, 5, 6], min_length=1, max_length=7)
+    business_start: str = "09:00"
+    business_end: str = "18:00"
+    holidays: list[str] = Field(default_factory=list, max_length=100)
+    response_minutes_p0: int = Field(default=60, ge=5, le=10080)
+    response_minutes_p1: int = Field(default=240, ge=5, le=10080)
+    response_minutes_p2: int = Field(default=480, ge=5, le=10080)
+    response_minutes_p3: int = Field(default=1440, ge=5, le=10080)
+    resolution_minutes_p0: int = Field(default=240, ge=5, le=43200)
+    resolution_minutes_p1: int = Field(default=720, ge=5, le=43200)
+    resolution_minutes_p2: int = Field(default=1440, ge=5, le=43200)
+    resolution_minutes_p3: int = Field(default=4320, ge=5, le=43200)
+    escalation_minutes: int = Field(default=30, ge=5, le=1440)
+
+
+@router.get("/operations/sla-policy")
+def get_sla_policy(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    row = db.execute(text("""
+      select timezone,business_days,business_start::text,business_end::text,holidays,
+       response_minutes_p0,response_minutes_p1,response_minutes_p2,response_minutes_p3,
+       resolution_minutes_p0,resolution_minutes_p1,resolution_minutes_p2,resolution_minutes_p3,
+       escalation_minutes,updated_at
+      from society_sla_policies where society_id=:sid
+    """), {"sid": claims["society_id"]}).mappings().first()
+    if row:
+        return {"data": dict(row)}
+    return {"data": {"timezone":"Asia/Kolkata","business_days":[1,2,3,4,5,6],
+      "business_start":"09:00:00","business_end":"18:00:00","holidays":[],
+      "response_minutes_p0":60,"response_minutes_p1":240,"response_minutes_p2":480,"response_minutes_p3":1440,
+      "resolution_minutes_p0":240,"resolution_minutes_p1":720,"resolution_minutes_p2":1440,"resolution_minutes_p3":4320,
+      "escalation_minutes":30,"updated_at":None}}
+
+
+@router.put("/operations/sla-policy")
+def save_sla_policy(payload: SlaPolicyInput, claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    if claims["role"] not in MANAGER_ROLES:
+        raise HTTPException(403, "Manager permission required")
+    if any(day < 0 or day > 6 for day in payload.business_days) or len(set(payload.business_days)) != len(payload.business_days):
+        raise HTTPException(422, "Business days must be unique values from 0 to 6")
+    try:
+        ZoneInfo(payload.timezone)
+        start = datetime.strptime(payload.business_start, "%H:%M").time()
+        end = datetime.strptime(payload.business_end, "%H:%M").time()
+        holidays = [datetime.strptime(day, "%Y-%m-%d").date() for day in payload.holidays]
+    except (ValueError, Exception) as exc:
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(422, "Use a valid timezone, HH:MM times and YYYY-MM-DD holiday dates")
+    if start >= end:
+        raise HTTPException(422, "Business end must be after business start")
+    db.execute(text("""
+      insert into society_sla_policies(society_id,timezone,business_days,business_start,business_end,holidays,
+       response_minutes_p0,response_minutes_p1,response_minutes_p2,response_minutes_p3,
+       resolution_minutes_p0,resolution_minutes_p1,resolution_minutes_p2,resolution_minutes_p3,
+       escalation_minutes,updated_by,updated_at)
+      values(:sid,:tz,:days,:start,:end,:holidays,:rp0,:rp1,:rp2,:rp3,:sp0,:sp1,:sp2,:sp3,:escalation,:uid,now())
+      on conflict(society_id) do update set timezone=excluded.timezone,business_days=excluded.business_days,
+       business_start=excluded.business_start,business_end=excluded.business_end,holidays=excluded.holidays,
+       response_minutes_p0=excluded.response_minutes_p0,response_minutes_p1=excluded.response_minutes_p1,
+       response_minutes_p2=excluded.response_minutes_p2,response_minutes_p3=excluded.response_minutes_p3,
+       resolution_minutes_p0=excluded.resolution_minutes_p0,resolution_minutes_p1=excluded.resolution_minutes_p1,
+       resolution_minutes_p2=excluded.resolution_minutes_p2,resolution_minutes_p3=excluded.resolution_minutes_p3,
+       escalation_minutes=excluded.escalation_minutes,updated_by=excluded.updated_by,updated_at=now()
+    """), {"sid":claims["society_id"],"tz":payload.timezone,"days":payload.business_days,"start":start,"end":end,
+      "holidays":holidays,"rp0":payload.response_minutes_p0,"rp1":payload.response_minutes_p1,
+      "rp2":payload.response_minutes_p2,"rp3":payload.response_minutes_p3,
+      "sp0":payload.resolution_minutes_p0,"sp1":payload.resolution_minutes_p1,
+      "sp2":payload.resolution_minutes_p2,"sp3":payload.resolution_minutes_p3,
+      "escalation":payload.escalation_minutes,"uid":claims["sub"]})
+    db.commit()
+    return get_sla_policy(claims, db)
+
+
+@router.post("/operations/sla/evaluate")
+def evaluate_sla(claims: dict = Depends(current_claims), db: Session = Depends(get_db)):
+    scoped(db, claims)
+    if claims["role"] not in MANAGER_ROLES:
+        raise HTTPException(403, "Manager permission required")
+    rows = db.execute(text("""
+      select t.id::text,t.ticket_number,t.title,t.reporter_user_id::text reporter_user_id,
+       t.response_due_at,t.resolution_due_at,t.status,
+       case when t.response_due_at + make_interval(mins => coalesce(p.escalation_minutes,30)) < now() and t.status in ('new','triaged','assigned','scheduled','reopened') then 'response_overdue'
+            when t.resolution_due_at + make_interval(mins => coalesce(p.escalation_minutes,30)) < now()
+             and t.status not in ('closed','cancelled','resolved_pending_confirmation','waiting_for_parts','waiting_for_resident','waiting_for_approval') then 'resolution_overdue'
+       end escalation_type,
+       case when t.response_due_at + make_interval(mins => coalesce(p.escalation_minutes,30)) < now() and t.status in ('new','triaged','assigned','scheduled','reopened') then t.response_due_at
+            else t.resolution_due_at end due_at
+      from tickets t left join society_sla_policies p on p.society_id=t.society_id
+      where t.society_id=:sid
+       and ((t.response_due_at + make_interval(mins => coalesce(p.escalation_minutes,30)) < now() and t.status in ('new','triaged','assigned','scheduled','reopened'))
+         or (t.resolution_due_at + make_interval(mins => coalesce(p.escalation_minutes,30)) < now()
+           and t.status not in ('closed','cancelled','resolved_pending_confirmation','waiting_for_parts','waiting_for_resident','waiting_for_approval')))
+    """), {"sid":claims["society_id"]}).mappings().all()
+    created = 0
+    for row in rows:
+        escalation = db.execute(text("""
+          insert into ticket_escalations(society_id,ticket_id,escalation_type,due_at)
+          values(:sid,cast(:tid as uuid),:kind,:due)
+          on conflict(ticket_id,escalation_type) do nothing returning id::text
+        """), {"sid":claims["society_id"],"tid":row["id"],"kind":row["escalation_type"],"due":row["due_at"]}).first()
+        if not escalation:
+            continue
+        created += 1
+        db.execute(text("""
+          insert into ticket_events(society_id,ticket_id,actor_user_id,event_type,message,visibility)
+          values(:sid,cast(:tid as uuid),:uid,'sla_escalated',:message,'internal')
+        """), {"sid":claims["society_id"],"tid":row["id"],"uid":claims["sub"],
+          "message":f"{row['escalation_type'].replace('_',' ').title()} · ticket #{row['ticket_number']}"})
+        recipients = db.execute(text("""
+          select distinct user_id::text from memberships
+          where society_id=:sid and status='active' and role in ('manager','secretary','president')
+        """), {"sid":claims["society_id"]}).scalars().all()
+        for recipient in recipients:
+            db.execute(text("""
+              insert into notifications(society_id,recipient_user_id,title,body,category,entity_type,entity_id)
+              values(:sid,cast(:uid as uuid),:title,:body,'sla','ticket',cast(:tid as uuid))
+            """), {"sid":claims["society_id"],"uid":recipient,
+              "title":f"SLA escalation · Ticket #{row['ticket_number']}",
+              "body":f"{row['title']} has exceeded its {row['escalation_type'].replace('_',' ')} target.",
+              "tid":row["id"]})
+    db.commit()
+    return {"data":{"new_escalations":created,"checked_tickets":len(rows)}}

@@ -24,3 +24,20 @@ create policy revoked_sessions_insert_own on revoked_sessions for insert with ch
 );
 revoke all on revoked_sessions from beamline_app;
 grant select,insert on revoked_sessions to beamline_app;
+
+-- Assigned staff and vendors may notify the reporter of the ticket they are working on, and nobody else.
+-- Without this, every work-order response by an assignee is rejected by the manager-only insert policy.
+drop policy if exists notifications_assignee_insert on notifications;
+create policy notifications_assignee_insert on notifications for insert with check (
+  society_id=app_society_id() and app_role() in ('direct_staff','vendor')
+  and exists (
+    select 1 from tickets t left join work_orders w on w.ticket_id=t.id
+    where t.reporter_user_id=notifications.recipient_user_id
+      and ((notifications.entity_type='ticket' and t.id=notifications.entity_id
+            and (t.assignee_user_id=app_user_id()
+                 or exists(select 1 from vendors v where v.id=t.vendor_id and v.user_id=app_user_id())))
+        or (notifications.entity_type='work_order' and w.id=notifications.entity_id
+            and (w.assignee_user_id=app_user_id()
+                 or exists(select 1 from vendors v where v.id=w.vendor_id and v.user_id=app_user_id()))))
+  )
+);
