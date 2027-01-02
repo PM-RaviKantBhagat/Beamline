@@ -242,6 +242,7 @@ def test_voice_intake_review_conversion_and_recording_access():
     assert recording.content.startswith(b"RIFF")
     assert recording.headers["cache-control"] == "private, no-store"
     assert recording.headers["x-content-type-options"] == "nosniff"
+    assert "filename*=UTF-8''sink-leak.wav" in recording.headers["content-disposition"]
 
     transcript = resident.put(f"{API}/voice-intakes/{intake_id}/transcript", json={
         "transcript": "Water is leaking continuously below the kitchen sink."
@@ -299,6 +300,7 @@ def test_ticket_attachment_upload_download_and_cross_flat_isolation():
     assert downloaded.content == payload
     assert downloaded.headers["cache-control"] == "private, no-store"
     assert downloaded.headers["x-content-type-options"] == "nosniff"
+    assert "filename*=UTF-8''inspection.txt" in downloaded.headers["content-disposition"]
 
     # A different flat cannot enumerate or download evidence from this ticket.
     other_resident = sign_in("tenant", "tenant")
