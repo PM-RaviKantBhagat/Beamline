@@ -149,3 +149,23 @@ def test_attachment_allowlist_and_limit_are_explicit():
 
     assert {"image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain"} == set(ALLOWED_CONTENT_TYPES)
     assert MAX_ATTACHMENT_BYTES == 10 * 1024 * 1024
+
+
+def test_voice_intake_routes_are_registered():
+    paths = app.openapi()["paths"]
+    assert "/api/v1/voice-intakes" in paths
+    assert "/api/v1/voice-intakes/{intake_id}/transcript" in paths
+    assert "/api/v1/voice-intakes/{intake_id}/ticket" in paths
+
+
+def test_voice_intake_audio_allowlist_and_size_limit():
+    from app.voice_intake import ALLOWED_AUDIO_TYPES, MAX_AUDIO_BYTES
+    assert "audio/webm" in ALLOWED_AUDIO_TYPES
+    assert "audio/wav" in ALLOWED_AUDIO_TYPES
+    assert "audio/mpeg" in ALLOWED_AUDIO_TYPES
+    assert MAX_AUDIO_BYTES == 25 * 1024 * 1024
+
+
+def test_voice_intake_filename_is_sanitized():
+    from app.voice_intake import safe_audio_name
+    assert safe_audio_name("../../voice note 1.webm") == "voice_note_1.webm"
