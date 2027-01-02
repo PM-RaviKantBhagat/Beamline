@@ -124,3 +124,6 @@ def society_overview(claims: dict = Depends(current_claims), db: Session = Depen
 
 from .operations import router as operations_router
 app.include_router(operations_router)
+
+from .attachments import router as attachments_router
+app.include_router(attachments_router)
