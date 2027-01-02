@@ -112,3 +112,15 @@ def test_non_p0_deadlines_still_use_business_calendar():
     start = datetime(2027, 1, 2, 10, 0, tzinfo=timezone.utc)  # Saturday
     due = calculate_sla_deadline(start, 60, "P1", "UTC", [0], "09:00", "18:00", [])
     assert due == datetime(2027, 1, 4, 10, 0, tzinfo=timezone.utc)
+
+
+def test_sla_worker_interval_has_safe_minimum():
+    from app.sla_worker import interval_seconds
+
+    assert interval_seconds >= 15
+
+
+def test_sla_worker_exposes_cycle_entrypoint():
+    from app.sla_worker import run_cycle
+
+    assert callable(run_cycle)
